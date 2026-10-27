@@ -50,63 +50,58 @@ namespace MediGuard.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Register(RegisterViewModel model)
         {
+            var canonicalRole = ApplicationRoles.Normalize(model.Role);
+            if (!ApplicationRoles.IsAny(canonicalRole, ApplicationRoles.Customer, ApplicationRoles.Deliveryman))
+            {
+                ModelState.AddModelError(nameof(model.Role), "Choose Customer or Delivery. Pharmacy managers must use pharmacy registration.");
+            }
+
             if (!ModelState.IsValid)
             {
                 return View(model);
             }
 
-            // Server-Side Guard: Pharmacy Manager Email Domain Check
-            if (ApplicationRoles.Is(model.Role, ApplicationRoles.PharmacyManager))
-            {
-                var forbiddenDomains = new[] { "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com" };
-                var domain = model.Email?.Split('@').LastOrDefault()?.ToLower();
-
-                if (domain != null && forbiddenDomains.Contains(domain))
-                {
-                    ModelState.AddModelError("Email", "Managers must use an official pharmacy domain email (e.g., manager@citypharmacy.com).");
-                    return View(model);
-                }
-            }
-
-            var canonicalRole = ApplicationRoles.Normalize(model.Role) ?? ApplicationRoles.Customer;
-
-            // Admin accounts are issued to platform staff only, so they cannot be
-            // self-granted through the public registration form.
-            if (canonicalRole == ApplicationRoles.Admin)
-            {
-                ModelState.AddModelError("Role", "Administrator accounts must be created by an existing administrator.");
-                return View(model);
-            }
-
+            var email = model.Email.Trim().ToLowerInvariant();
             var user = new ApplicationUser
             {
-                UserName = model.Email,
-                Email = model.Email,
-                FullName = model.FullName,
-                PhoneNumber = model.PhoneNumber,
-                Role = canonicalRole,
+                UserName = email,
+                Email = email,
+                FullName = model.FullName.Trim(),
+                PhoneNumber = string.IsNullOrWhiteSpace(model.PhoneNumber) ? null : model.PhoneNumber.Trim(),
+                Role = canonicalRole!,
                 IsActive = true
             };
 
-            var result = await _userManager.CreateAsync(user, model.Password);
-            if (result.Succeeded)
+            var createResult = await _userManager.CreateAsync(user, model.Password);
+            if (!createResult.Succeeded)
             {
-                await _userManager.AddToRoleAsync(user, canonicalRole);
+                foreach (var error in createResult.Errors)
+                {
+                    ModelState.AddModelError(string.Empty, error.Description);
+                }
 
-                await _signInManager.SignInAsync(user, isPersistent: false);
-                return RedirectToRoleDashboard(canonicalRole);
+                return View(model);
             }
 
-            foreach (var error in result.Errors)
+            var roleResult = await _userManager.AddToRoleAsync(user, canonicalRole!);
+            if (!roleResult.Succeeded)
             {
-                ModelState.AddModelError(string.Empty, error.Description);
+                await _userManager.DeleteAsync(user);
+                foreach (var error in roleResult.Errors)
+                {
+                    ModelState.AddModelError(string.Empty, error.Description);
+                }
+
+                return View(model);
             }
 
-            return View(model);
+            await _signInManager.SignInAsync(user, isPersistent: false);
+            return RedirectToRoleDashboard(canonicalRole);
         }
 
         // GET: /Account/RegisterPharmacy
-        [HttpGet]
+        [HttpGet("/Account/RegisterPharmacy")]
+        [HttpGet("/Pharmacy/Register")]
         [AllowAnonymous]
         public IActionResult RegisterPharmacy()
         {
@@ -114,7 +109,8 @@ namespace MediGuard.Controllers
         }
 
         // POST: /Account/RegisterPharmacy
-        [HttpPost]
+        [HttpPost("/Account/RegisterPharmacy")]
+        [HttpPost("/Pharmacy/Register")]
         [AllowAnonymous]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RegisterPharmacy(RegisterPharmacyViewModel model)
@@ -387,7 +383,7 @@ namespace MediGuard.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Logout()
         {
-            await _signInManager.SignOutAsync();
+            await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
             return RedirectToAction("Index", "Home");
         }
     }

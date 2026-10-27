@@ -249,7 +249,7 @@
 
     .role-select {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(3, 1fr);
         gap: 0;
         border: 1.5px solid var(--mg-line);
         border-radius: 16px;
@@ -491,8 +491,9 @@
     </div>
 
     <div class="auth-form-panel">
-        <form id="authForm" asp-action="Register" method="post">
+        <form id="authForm" asp-controller="Account" asp-action="Register" method="post">
             @Html.AntiForgeryToken()
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger mb-4"></div>
 
             <div class="form-step">
                 <div class="step-index">1</div>
@@ -504,17 +505,10 @@
 
             <div class="role-select" role="group" aria-label="Account type">
                 <div class="role-pill">
-                    <input type="radio" asp-for="Role" value="Regular User" id="role-customer" class="role-card-input" checked>
+                    <input type="radio" asp-for="Role" value="Regular User" id="role-customer" class="role-card-input">
                     <label for="role-customer" class="role-card">
                         <i class="bi bi-person role-icon"></i>
                         <span class="role-title">Customer</span>
-                    </label>
-                </div>
-                <div class="role-pill">
-                    <input type="radio" asp-for="Role" value="Pharmacy Manager" id="role-manager" class="role-card-input">
-                    <label for="role-manager" class="role-card">
-                        <i class="bi bi-shop role-icon"></i>
-                        <span class="role-title">Manager</span>
                     </label>
                 </div>
                 <div class="role-pill">
@@ -525,13 +519,13 @@
                     </label>
                 </div>
                 <div class="role-pill">
-                    <input type="radio" asp-for="Role" value="Admin" id="role-admin" class="role-card-input">
-                    <label for="role-admin" class="role-card">
-                        <i class="bi bi-shield-lock role-icon"></i>
-                        <span class="role-title">Admin</span>
-                    </label>
+                    <a asp-controller="Account" asp-action="RegisterPharmacy" class="role-card text-decoration-none">
+                        <i class="bi bi-shop role-icon"></i>
+                        <span class="role-title">Register pharmacy</span>
+                    </a>
                 </div>
             </div>
+            <span asp-validation-for="Role" class="text-danger d-block mb-3"></span>
 
             <div class="form-step">
                 <div class="step-index">2</div>
@@ -545,16 +539,18 @@
                 <div class="form-floating">
                     <input asp-for="FullName" class="form-control" placeholder="John Doe" required />
                     <label asp-for="FullName"></label>
+                    <span asp-validation-for="FullName" class="text-danger small"></span>
                 </div>
                 <div class="form-floating">
                     <input asp-for="Email" class="form-control" placeholder="name@example.com" required />
                     <label asp-for="Email"></label>
-                    <div id="emailDomainFeedback" class="invalid-feedback fw-bold"></div>
+                    <span asp-validation-for="Email" class="text-danger small"></span>
                 </div>
                 <div class="input-group">
                     <div class="form-floating flex-grow-1">
                         <input asp-for="Password" class="form-control border-end-0" placeholder="Password" id="regPassword" required />
                         <label asp-for="Password"></label>
+                        <span asp-validation-for="Password" class="text-danger small"></span>
                     </div>
                     <button type="button" class="input-group-text toggle-password" data-target="regPassword">
                         <i class="bi bi-eye"></i>
@@ -564,6 +560,7 @@
                     <div class="form-floating flex-grow-1">
                         <input asp-for="ConfirmPassword" class="form-control border-end-0" placeholder="Confirm Password" id="regConfirm" required />
                         <label asp-for="ConfirmPassword"></label>
+                        <span asp-validation-for="ConfirmPassword" class="text-danger small"></span>
                     </div>
                     <button type="button" class="input-group-text toggle-password" data-target="regConfirm">
                         <i class="bi bi-eye"></i>
@@ -593,30 +590,6 @@
                     </div>
                 </div>
 
-                <div id="fields-pharmacy-manager" class="role-specific-section d-none">
-                    <div class="form-step">
-                        <div class="step-index">3</div>
-                        <div class="step-copy">
-                            <h2>Business details</h2>
-                            <p>Used to verify and list your pharmacy.</p>
-                        </div>
-                    </div>
-                    <div class="field-grid">
-                        <div class="form-floating">
-                            <input asp-for="PharmacyName" class="form-control" placeholder="Pharmacy Name" />
-                            <label asp-for="PharmacyName">Pharmacy name</label>
-                        </div>
-                        <div class="form-floating">
-                            <input asp-for="PharmacyLicenseNumber" class="form-control" placeholder="License" />
-                            <label asp-for="PharmacyLicenseNumber">Trade license number</label>
-                        </div>
-                    </div>
-                    <div class="section-note">
-                        <i class="bi bi-info-circle"></i>
-                        <span>Managers must use a corporate domain email, e.g. info@yourpharmacy.com.</span>
-                    </div>
-                </div>
-
                 <div id="fields-deliveryman" class="role-specific-section d-none">
                     <div class="form-step">
                         <div class="step-index">3</div>
@@ -641,26 +614,6 @@
                     </div>
                 </div>
 
-                <div id="fields-admin" class="role-specific-section d-none">
-                    <div class="form-step">
-                        <div class="step-index">3</div>
-                        <div class="step-copy">
-                            <h2>System authorization</h2>
-                            <p>Restricted to internal staff.</p>
-                        </div>
-                    </div>
-                    <div class="field-grid">
-                        <div class="form-floating">
-                            <input asp-for="AdminAccessCode" class="form-control" type="password" placeholder="Code" />
-                            <label asp-for="AdminAccessCode">Internal access code</label>
-                        </div>
-                        <div class="form-floating">
-                            <input asp-for="Department" class="form-control" placeholder="Dept" />
-                            <label asp-for="Department">Assigned department</label>
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
             <button type="submit" class="btn-submit mt-2">Create account</button>
@@ -669,22 +622,43 @@
 </div>
 
 @section Scripts {
-    <script src="~/js/auth-validation.js"></script>
+    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
     <script>
         (function () {
             var blurbs = {
                 'Regular User': "A customer \u2014 order medicines for pickup at your nearest partner pharmacy and track every order in one place.",
-                'Pharmacy Manager': "A pharmacy manager \u2014 manage stock, pricing and incoming pickup orders for your storefront.",
-                'Deliveryman': "A delivery rider \u2014 pick up routes, confirm handoffs, and keep pharmacies stocked on schedule.",
-                'Admin': "An admin \u2014 oversee accounts, pharmacies and activity across MediGuard."
+                'Deliveryman': "A delivery rider \u2014 pick up routes, confirm handoffs, and keep pharmacies stocked on schedule."
             };
             var radios = document.querySelectorAll('.role-card-input');
             var blurbEl = document.getElementById('roleBlurb');
+            var customerFields = document.getElementById('fields-regular-user');
+            var deliveryFields = document.getElementById('fields-deliveryman');
+
+            function updateRole() {
+                var selected = document.querySelector('.role-card-input:checked');
+                if (!selected) return;
+
+                if (blurbEl && blurbs[selected.value]) {
+                    blurbEl.textContent = blurbs[selected.value];
+                }
+
+                customerFields.classList.toggle('d-none', selected.value !== 'Regular User');
+                deliveryFields.classList.toggle('d-none', selected.value !== 'Deliveryman');
+            }
+
             radios.forEach(function (radio) {
-                radio.addEventListener('change', function () {
-                    if (radio.checked && blurbs[radio.value] && blurbEl) {
-                        blurbEl.textContent = blurbs[radio.value];
-                    }
+                radio.addEventListener('change', updateRole);
+            });
+            updateRole();
+
+            document.querySelectorAll('.toggle-password').forEach(function (button) {
+                button.addEventListener('click', function () {
+                    var input = document.getElementById(button.dataset.target);
+                    var icon = button.querySelector('i');
+                    var showing = input.type === 'text';
+                    input.type = showing ? 'password' : 'text';
+                    icon.classList.toggle('bi-eye', showing);
+                    icon.classList.toggle('bi-eye-slash', !showing);
                 });
             });
         })();

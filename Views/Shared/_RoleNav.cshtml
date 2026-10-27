@@ -1,6 +1,5 @@
 @using MediGuard.Middlewares
 @using MediGuard.Models
-@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 
 @{
     var currentController = ViewContext.RouteData.Values["Controller"]?.ToString() ?? "";
@@ -89,8 +88,6 @@
                 break;
         }
     }
-
-    var antiforgeryTokens = authenticated ? Antiforgery.GetAndStoreTokens(ViewContext.HttpContext) : null;
 }
 
 <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
@@ -119,7 +116,7 @@
         </span>
         <span class="badge bg-teal-subtle text-teal">@role</span>
         <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
-            <input type="hidden" name="__RequestVerificationToken" value="@antiforgeryTokens!.RequestToken" />
+            @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-teal-outline btn-sm px-3 py-1">
                 <i class="bi bi-box-arrow-right me-1"></i> Log out
             </button>
