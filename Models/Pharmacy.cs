@@ -25,6 +25,12 @@ namespace MediGuard.Models
 
         public bool IsMediPlusActive { get; set; } = false;
         public DateTime? MediPlusExpiresAt { get; set; }
+
+        /// <summary>Closed branches keep their catalogue visible but stop taking new orders.</summary>
+        public bool IsOpen { get; set; } = true;
+
+        public DateTime? OpenStatusChangedAt { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         // Existing Navigation Property (Users)

@@ -3,10 +3,13 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MediGuard.Data;
 using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace MediGuard.Controllers
@@ -16,15 +19,21 @@ namespace MediGuard.Controllers
         private readonly IAuthService _authService;
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
+        private readonly ApplicationDbContext _context;
+        private readonly IProfilePhotoStore _photoStore;
 
         public AccountController(
             IAuthService authService,
             UserManager<ApplicationUser> userManager,
-            SignInManager<ApplicationUser> signInManager)
+            SignInManager<ApplicationUser> signInManager,
+            ApplicationDbContext context,
+            IProfilePhotoStore photoStore)
         {
             _authService = authService;
             _userManager = userManager;
             _signInManager = signInManager;
+            _context = context;
+            _photoStore = photoStore;
         }
 
         // GET: /Account/Register
@@ -47,7 +56,7 @@ namespace MediGuard.Controllers
             }
 
             // Server-Side Guard: Pharmacy Manager Email Domain Check
-            if (model.Role == "Pharmacy Manager" || model.Role == "Manager")
+            if (ApplicationRoles.Is(model.Role, ApplicationRoles.PharmacyManager))
             {
                 var forbiddenDomains = new[] { "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com" };
                 var domain = model.Email?.Split('@').LastOrDefault()?.ToLower();
@@ -59,19 +68,33 @@ namespace MediGuard.Controllers
                 }
             }
 
+            var canonicalRole = ApplicationRoles.Normalize(model.Role) ?? ApplicationRoles.Customer;
+
+            // Admin accounts are issued to platform staff only, so they cannot be
+            // self-granted through the public registration form.
+            if (canonicalRole == ApplicationRoles.Admin)
+            {
+                ModelState.AddModelError("Role", "Administrator accounts must be created by an existing administrator.");
+                return View(model);
+            }
+
             var user = new ApplicationUser
             {
                 UserName = model.Email,
                 Email = model.Email,
                 FullName = model.FullName,
-                Role = model.Role ?? "Staff"
+                PhoneNumber = model.PhoneNumber,
+                Role = canonicalRole,
+                IsActive = true
             };
 
             var result = await _userManager.CreateAsync(user, model.Password);
             if (result.Succeeded)
             {
+                await _userManager.AddToRoleAsync(user, canonicalRole);
+
                 await _signInManager.SignInAsync(user, isPersistent: false);
-                return RedirectToAction("UserProfile", "Account");
+                return RedirectToRoleDashboard(canonicalRole);
             }
 
             foreach (var error in result.Errors)
@@ -142,7 +165,7 @@ namespace MediGuard.Controllers
             }
 
             // Server-Side Guard on Login: Manager Email Domain Check
-            if (model.Role == "Pharmacy Manager" || model.Role == "Manager")
+            if (ApplicationRoles.Is(model.Role, ApplicationRoles.PharmacyManager))
             {
                 var forbiddenDomains = new[] { "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com" };
                 var domain = model.Email?.Split('@').LastOrDefault()?.ToLower();
@@ -176,7 +199,7 @@ namespace MediGuard.Controllers
                     return Redirect(returnUrl);
                 }
 
-                return RedirectToAction("Index", "Home");
+                return RedirectToRoleDashboard(principal);
             }
 
             // 2. Fallback to ASP.NET Core Identity SignInManager
@@ -193,19 +216,161 @@ namespace MediGuard.Controllers
                     return Redirect(returnUrl);
                 }
 
-                return RedirectToAction("UserProfile", "Account");
+                var signedInUser = await _userManager.FindByEmailAsync(model.Email!);
+                var roles = signedInUser is null
+                    ? Array.Empty<string>()
+                    : await _userManager.GetRolesAsync(signedInUser);
+
+                return RedirectToRoleDashboard(roles.FirstOrDefault() ?? signedInUser?.Role);
             }
 
             ModelState.AddModelError(string.Empty, errorMessage ?? "Invalid login attempt.");
             return View(model);
         }
 
+        /// <summary>
+        /// Sends each role to its own landing surface. Branch staff and admins get the
+        /// operational dashboard; customers go straight to the storefront they order from.
+        /// </summary>
+        private IActionResult RedirectToRoleDashboard(string? role)
+        {
+            var canonical = ApplicationRoles.Normalize(role) ?? ApplicationRoles.Customer;
+
+            return canonical switch
+            {
+                ApplicationRoles.Deliveryman => RedirectToAction("Index", "Deliveryman"),
+                ApplicationRoles.Customer => RedirectToAction("Index", "Storefront"),
+                _ => RedirectToAction("Index", "Dashboard")
+            };
+        }
+
+        private IActionResult RedirectToRoleDashboard(ClaimsPrincipal principal)
+        {
+            var role = principal.FindAll(ClaimTypes.Role)
+                .Select(c => c.Value)
+                .FirstOrDefault(v => ApplicationRoles.Normalize(v) != null);
+
+            return RedirectToRoleDashboard(role);
+        }
+
         // GET: /Account/UserProfile
         [HttpGet]
         [Authorize]
-        public IActionResult UserProfile()
+        public async Task<IActionResult> UserProfile()
         {
-            return View();
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return NotFound();
+            }
+
+            return View(await BuildProfileAsync(user));
+        }
+
+        // POST: /Account/UserProfile
+        [HttpPost]
+        [Authorize]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UserProfile(UserProfileViewModel model)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return NotFound();
+            }
+
+            if (!ModelState.IsValid)
+            {
+                model.ProfilePhotoUrl = user.ProfilePhotoUrl;
+                return View(model);
+            }
+
+            string? replacedPhotoUrl = null;
+            string? nextPhotoUrl = user.ProfilePhotoUrl;
+            bool photoUploaded = false;
+
+            if (model.PhotoFile != null)
+            {
+                try
+                {
+                    nextPhotoUrl = await _photoStore.UploadAsync(model.PhotoFile, user.Id);
+                    replacedPhotoUrl = user.ProfilePhotoUrl;
+                    photoUploaded = true;
+                }
+                catch (ArgumentException ex)
+                {
+                    ModelState.AddModelError("PhotoFile", ex.Message);
+                    model.ProfilePhotoUrl = user.ProfilePhotoUrl;
+                    return View(model);
+                }
+            }
+            else if (model.RemovePhoto && !string.IsNullOrWhiteSpace(user.ProfilePhotoUrl))
+            {
+                replacedPhotoUrl = user.ProfilePhotoUrl;
+                nextPhotoUrl = null;
+            }
+
+            user.FullName = model.FullName.Trim();
+            user.PhoneNumber = string.IsNullOrWhiteSpace(model.PhoneNumber) ? null : model.PhoneNumber.Trim();
+            user.PersonalInfoNote = string.IsNullOrWhiteSpace(model.PersonalInfoNote) ? null : model.PersonalInfoNote.Trim();
+            user.ProfilePhotoUrl = nextPhotoUrl;
+
+            var result = await _userManager.UpdateAsync(user);
+            if (!result.Succeeded)
+            {
+                // The record kept its old picture, so drop the file we just wrote.
+                if (photoUploaded)
+                {
+                    await _photoStore.DeleteAsync(nextPhotoUrl);
+                }
+
+                if (photoUploaded || model.RemovePhoto)
+                {
+                    user.ProfilePhotoUrl = replacedPhotoUrl;
+                }
+
+                foreach (var error in result.Errors)
+                {
+                    ModelState.AddModelError(string.Empty, error.Description);
+                }
+
+                model.ProfilePhotoUrl = user.ProfilePhotoUrl;
+                return View(model);
+            }
+
+            await _photoStore.DeleteAsync(replacedPhotoUrl);
+
+            TempData["SuccessMessage"] = model.PhotoFile != null
+                ? "Profile updated, including your photo."
+                : "Profile updated.";
+            return RedirectToAction(nameof(UserProfile));
+        }
+
+        private async Task<UserProfileViewModel> BuildProfileAsync(ApplicationUser user)
+        {
+            var roles = await _userManager.GetRolesAsync(user);
+            var canonical = ApplicationRoles.Normalize(user.Role) ?? roles.FirstOrDefault() ?? user.Role;
+
+            var pharmacyName = user.PharmacyId.HasValue
+                ? await _context.Pharmacies
+                    .Where(p => p.Id == user.PharmacyId.Value)
+                    .Select(p => p.Name)
+                    .FirstOrDefaultAsync()
+                : null;
+
+            return new UserProfileViewModel
+            {
+                UserId = user.Id,
+                Email = user.Email ?? string.Empty,
+                FullName = user.FullName,
+                PhoneNumber = user.PhoneNumber,
+                PersonalInfoNote = user.PersonalInfoNote,
+                ProfilePhotoUrl = user.ProfilePhotoUrl,
+                Role = canonical,
+                PharmacyName = pharmacyName,
+                IsActive = user.IsActive,
+                CreatedAt = user.CreatedAt
+            };
         }
 
         // GET: /Account/AccessDenied

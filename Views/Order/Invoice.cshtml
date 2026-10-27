@@ -1,0 +1,364 @@
+@model MediGuard.Models.ViewModels.OrderInvoiceViewModel
+@using MediGuard.Models.ViewModels
+@{
+    Layout = null;
+    ViewData["Title"] = "Invoice " + Model.OrderNumber;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Invoice @Model.OrderNumber - MediGuard</title>
+    <style>
+        :root {
+            --ink: #1f2933;
+            --muted: #6b7684;
+            --line: #d9e2dd;
+            --teal: #00796b;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 24px 12px 64px;
+            background: #f4f6f5;
+            color: var(--ink);
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 14px;
+            line-height: 1.45;
+        }
+
+        .sheet {
+            width: 210mm;
+            max-width: 100%;
+            min-height: 200mm;
+            margin: 0 auto;
+            padding: 18mm 16mm;
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+        }
+
+        .head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 24px;
+            padding-bottom: 16px;
+            border-bottom: 2px solid var(--teal);
+        }
+
+        .brand {
+            font-size: 20px;
+            font-weight: 700;
+            color: var(--teal);
+            letter-spacing: .3px;
+        }
+
+        .doc-title {
+            font-size: 22px;
+            font-weight: 700;
+            text-align: right;
+        }
+
+        .doc-sub {
+            color: var(--muted);
+            text-align: right;
+            font-size: 13px;
+        }
+
+        .parties {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            margin: 20px 0;
+        }
+
+        .party {
+            flex: 1 1 220px;
+        }
+
+        .party h2 {
+            margin: 0 0 6px;
+            font-size: 11px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: var(--muted);
+            font-weight: 700;
+        }
+
+        table.items {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 8px;
+        }
+
+            table.items th {
+                text-align: left;
+                font-size: 11px;
+                letter-spacing: .6px;
+                text-transform: uppercase;
+                color: var(--muted);
+                border-bottom: 1px solid var(--line);
+                padding: 8px 6px;
+            }
+
+            table.items td {
+                padding: 9px 6px;
+                border-bottom: 1px solid #eef2f0;
+                vertical-align: top;
+            }
+
+        .num {
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        .sub {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .fw-semibold {
+            font-weight: 600;
+        }
+
+        .totals {
+            width: 260px;
+            margin-left: auto;
+            margin-top: 14px;
+        }
+
+            .totals dl {
+                display: flex;
+                justify-content: space-between;
+                margin: 0 0 6px;
+            }
+
+            .totals dt {
+                color: var(--muted);
+                font-weight: 400;
+            }
+
+            .totals dd {
+                margin: 0;
+                font-weight: 600;
+            }
+
+            .totals .grand {
+                border-top: 2px solid var(--teal);
+                margin-top: 8px;
+                padding-top: 8px;
+                font-size: 16px;
+            }
+
+        .paybox {
+            margin-top: 22px;
+            padding: 12px 14px;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            background: #fbfdfc;
+        }
+
+        .foot {
+            margin-top: 26px;
+            padding-top: 12px;
+            border-top: 1px solid var(--line);
+            color: var(--muted);
+            font-size: 12px;
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .toolbar {
+            width: 210mm;
+            max-width: 100%;
+            margin: 0 auto 12px;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .btn {
+            display: inline-block;
+            padding: 8px 14px;
+            border-radius: 6px;
+            border: 1px solid var(--line);
+            background: #fff;
+            color: var(--ink);
+            font-weight: 600;
+            font-size: 13px;
+            text-decoration: none;
+            cursor: pointer;
+        }
+
+        .btn-primary {
+            background: var(--teal);
+            border-color: var(--teal);
+            color: #fff;
+        }
+
+        @@media print {
+            body {
+                background: #fff;
+                padding: 0;
+            }
+
+            .sheet {
+                border: 0;
+                border-radius: 0;
+                margin: 0;
+                padding: 10mm 8mm;
+                width: auto;
+                min-height: auto;
+            }
+
+            .toolbar {
+                display: none;
+            }
+
+            table.items tr,
+            .totals dl {
+                break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <a class="btn" href="/Order/Details/@Model.OrderId">&larr; Back to order tracking</a>
+        <button type="button" class="btn btn-primary" onclick="window.print();">&#128438; Print / Save as PDF</button>
+    </div>
+
+    <div class="sheet">
+        <header class="head">
+            <div>
+                <div class="brand">MediGuard</div>
+                <div class="sub">@Model.PharmacyName</div>
+                @if (!string.IsNullOrWhiteSpace(Model.PharmacyAddress))
+                {
+                    <div class="sub">@Model.PharmacyAddress</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.PharmacyLicense))
+                {
+                    <div class="sub">Pharmacy licence: @Model.PharmacyLicense</div>
+                }
+            </div>
+            <div>
+                <div class="doc-title">Tax invoice</div>
+                <div class="doc-sub">Order #@Model.OrderNumber</div>
+                <div class="doc-sub">@Model.PlacedText</div>
+            </div>
+        </header>
+
+        <section class="parties">
+            <div class="party">
+                <h2>Billed to</h2>
+                <div class="fw-semibold">@Model.CustomerName</div>
+                @if (!string.IsNullOrWhiteSpace(Model.CustomerEmail))
+                {
+                    <div class="sub">@Model.CustomerEmail</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Model.CustomerPhone))
+                {
+                    <div class="sub">@Model.CustomerPhone</div>
+                }
+            </div>
+            <div class="party">
+                <h2>Deliver to</h2>
+                @if (!string.IsNullOrWhiteSpace(Model.ShippingAddress))
+                {
+                    <div>@Model.ShippingAddress</div>
+                }
+                else
+                {
+                    <div>Store pickup at @Model.PharmacyName</div>
+                }
+            </div>
+        </section>
+
+        <table class="items">
+            <thead>
+                <tr>
+                    <th style="width:44%">Medicine</th>
+                    <th style="width:12%">Lot</th>
+                    <th class="num" style="width:10%">Qty</th>
+                    <th class="num" style="width:17%">Unit price</th>
+                    <th class="num" style="width:17%">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Items)
+                {
+                    <tr>
+                        <td>
+                            <div>@item.MedicineName@(item.RequiresPrescription ? " (Rx)" : "")</div>
+                            <div class="sub">
+                                @if (!string.IsNullOrWhiteSpace(item.GenericName))
+                                {
+                                    <text>@item.GenericName</text>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(item.Unit))
+                                {
+                                    <text> &#183; per @item.Unit</text>
+                                }
+                            </div>
+                        </td>
+                        <td class="sub">@item.BatchNumber</td>
+                        <td class="num">@item.Quantity</td>
+                        <td class="num">৳ @item.UnitPrice.ToString("N2")</td>
+                        <td class="num">৳ @item.LineTotal.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <section class="totals">
+            <dl>
+                <dt>Subtotal</dt>
+                <dd>৳ @Model.Subtotal.ToString("N2")</dd>
+            </dl>
+            <dl>
+                <dt>Delivery</dt>
+                <dd>
+                    @if (Model.DeliveryFee == 0)
+                    {
+                        <text>Free</text>
+                    }
+                    else
+                    {
+                        <text>৳ @Model.DeliveryFee.ToString("N2")</text>
+                    }
+                </dd>
+            </dl>
+            <dl class="grand">
+                <dt>Total due</dt>
+                <dd>৳ @Model.TotalAmount.ToString("N2")</dd>
+            </dl>
+        </section>
+
+        <section class="paybox">
+            <div><strong>Payment:</strong> @OrderPresentation.PaymentLabel(Model.PaymentMethod)</div>
+            <div><strong>Status:</strong> @(string.IsNullOrWhiteSpace(Model.PaymentStatus) ? "-" : Model.PaymentStatus)</div>
+            @if (!string.IsNullOrWhiteSpace(Model.TransactionReference))
+            {
+                <div><strong>Reference:</strong> @Model.TransactionReference</div>
+            }
+            @if (string.Equals(Model.PaymentMethod, "CASH", StringComparison.OrdinalIgnoreCase))
+            {
+                <div class="sub">Collect ৳ @Model.TotalAmount.ToString("N2") in cash when the medicines are handed over.</div>
+            }
+        </section>
+
+        <footer class="foot">
+            <div>Issued by @Model.PharmacyName through MediGuard.</div>
+            <div>Invoice #@Model.OrderNumber &#183; @Model.PlacedText</div>
+        </footer>
+    </div>
+</body>
+</html>

@@ -391,6 +391,14 @@
         </li>
     </ul>
 
+    @if (!string.IsNullOrWhiteSpace(Model.PrescriptionCustomerNote))
+    {
+        <div class="rxd-notes">
+            <span class="rxd-notes-label"><i class="bi bi-file-earmark-text me-1"></i>Message with the prescription</span>
+            @Model.PrescriptionCustomerNote
+        </div>
+    }
+
     @if (!string.IsNullOrWhiteSpace(Model.CustomerNotes))
     {
         <div class="rxd-notes">
@@ -449,9 +457,9 @@
                         {
                             <div class="rxd-item-generic">@item.GenericName</div>
                         }
-                        <div class="rxd-item-calc">@item.Quantity &times; $@item.UnitPrice.ToString("N2")</div>
+                        <div class="rxd-item-calc">@item.Quantity &times; ৳@item.UnitPrice.ToString("N2")</div>
                     </div>
-                    <div class="rxd-item-total">$@item.TotalPrice.ToString("N2")</div>
+                    <div class="rxd-item-total">৳@item.TotalPrice.ToString("N2")</div>
                 </li>
             }
         </ul>
@@ -459,7 +467,7 @@
 
     <div class="rxd-total-bar">
         <span class="rxd-total-label">Order Total</span>
-        <span class="rxd-total-value">$@Model.TotalAmount.ToString("N2")</span>
+        <span class="rxd-total-value">৳@Model.TotalAmount.ToString("N2")</span>
     </div>
 </div>
 
@@ -482,6 +490,27 @@
             <p class="rxd-verify-hint">
                 Compare the document against the customer and order details, then approve or reject.
             </p>
+
+            <div class="mb-3">
+                <label for="pharmacistNote" class="form-label fw-semibold small">
+                    Pharmacist note <span class="text-muted">(optional, shown to the customer)</span>
+                </label>
+                <textarea id="pharmacistNote" class="form-control" rows="2" maxlength="500"
+                          placeholder="e.g. Verified against original prescription issued by Dr. Karim, 12 Oct."></textarea>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(Model.PharmacistNotes))
+        {
+            <div class="rxd-reject-box mb-3" style="border-color:#16a34a;">
+                <span class="rxd-reject-label"><i class="bi bi-chat-left-dots me-1"></i>Pharmacist note</span>
+                <div>@Model.PharmacistNotes</div>
+                @if (Model.VerifiedAt.HasValue)
+                {
+                    <small class="text-muted d-block mt-1">
+                        @(Model.VerifiedByName ?? "Reviewer") · @Model.VerifiedAt.Value.ToString("dd MMM yyyy, hh:mm tt")
+                    </small>
+                }
+            </div>
         }
 
         <div class="rxd-actions">

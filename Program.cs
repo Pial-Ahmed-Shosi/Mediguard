@@ -66,11 +66,20 @@ builder.Services.AddScoped<IBatchService, BatchService>();
 // Inventory Deduction Service (Ticket 30)
 builder.Services.AddScoped<IInventoryDeductionService, InventoryDeductionService>();
 
-// File Storage Service (Supabase Storage) Registration (Ticket 38)
-builder.Services.AddHttpClient<IFileStorageService, SupabaseStorageService>();
+// File Storage Service (Supabase Storage, with a local-disk fallback) Registration (Ticket 38)
+builder.Services.AddHttpClient<SupabaseStorageService>();
+builder.Services.AddScoped<LocalStorageService>();
+builder.Services.AddScoped<IFileStorageService, FallbackFileStorageService>();
+builder.Services.AddScoped<IProfilePhotoStore, LocalProfilePhotoStore>();
 
 // Prescription Management Service (Ticket 39)
 builder.Services.AddScoped<IPrescriptionService, PrescriptionService>();
+
+// Customer Shopping Cart Service
+builder.Services.AddScoped<ICartService, CartService>();
+
+// Customer Checkout & Order Placement Service
+builder.Services.AddScoped<IOrderPlacementService, OrderPlacementService>();
 
 // Deliveryman & Order Fulfillment Service (Ticket 40)
 builder.Services.AddScoped<IDeliveryService, DeliveryService>();
@@ -104,6 +113,40 @@ builder.Services.ConfigureApplicationCookie(options =>
 });
 
 var app = builder.Build();
+
+// Synchronise RBAC reference data (roles, permissions, role-permission grants) on startup.
+// Idempotent DML only — never issues DDL, so a shared database is safe.
+using (var scope = app.Services.CreateScope())
+{
+    var loggerFactory = scope.ServiceProvider.GetRequiredService<ILoggerFactory>();
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+    var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+
+    try
+    {
+        await RbacSeeder.SeedAsync(db, roleManager, loggerFactory.CreateLogger("MediGuard.RbacSeeder"));
+    }
+    catch (Exception ex)
+    {
+        loggerFactory.CreateLogger("MediGuard.RbacSeeder")
+            .LogWarning(ex, "RBAC seeding skipped — database unreachable.");
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
+        try
+        {
+            await DemoDataSeeder.SeedAsync(db, userManager,
+                loggerFactory.CreateLogger("MediGuard.DemoDataSeeder"));
+        }
+        catch (Exception ex)
+        {
+            loggerFactory.CreateLogger("MediGuard.DemoDataSeeder")
+                .LogWarning(ex, "Demo data seeding skipped.");
+        }
+    }
+}
 
 // Configure the HTTP request pipeline
 if (!app.Environment.IsDevelopment())

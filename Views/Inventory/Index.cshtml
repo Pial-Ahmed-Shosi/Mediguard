@@ -1,0 +1,225 @@
+@model MediGuard.Models.ViewModels.InventoryIndexViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    ViewData["Title"] = "Branch inventory";
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+
+    string ExpiryBadge(string status) => status switch
+    {
+        "EXPIRED" => "bg-danger",
+        "CRITICAL_30_DAYS" => "bg-warning text-dark",
+        "WARNING_60_DAYS" => "bg-info text-dark",
+        _ => "bg-success"
+    };
+
+    string ExpiryLabel(string status) => status switch
+    {
+        "EXPIRED" => "Expired",
+        "CRITICAL_30_DAYS" => "Expires &le; 30 days",
+        "WARNING_60_DAYS" => "Expires &le; 60 days",
+        _ => "Healthy"
+    };
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1 text-teal"><i class="bi bi-box-seam me-2"></i>Branch inventory</h3>
+            <p class="text-muted mb-0">Search by medicine name or batch number, then top up stock by batch.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-teal-outline" asp-controller="Notification" asp-action="ExpiredMedicines">
+                <i class="bi bi-exclamation-triangle me-1"></i>Expiry alerts
+            </a>
+            <a class="btn btn-teal-solid px-4" asp-controller="Inventory" asp-action="CreateBatch">
+                <i class="bi bi-plus-lg me-1"></i>New batch
+            </a>
+        </div>
+    </div>
+
+@{
+    const int expiringWindowDays = 60;
+
+    var slices = new (string Key, string Label, int Count, string Tone, string Icon)[]
+    {
+        ("all", "All batches", Model.ActiveBatchCount, "text-teal", "bi-boxes"),
+        ("low", "Low stock", Model.LowStockCount, "text-warning", "bi-exclamation-triangle"),
+        ("expiring", $"Expiring in {expiringWindowDays} days", Model.ExpiringCount, "text-danger", "bi-calendar-x"),
+        ("expired", "Expired", Model.ExpiredCount, "text-danger", "bi-calendar-minus"),
+    };
+
+    var sliceTitle = slices.FirstOrDefault(s => string.Equals(s.Key, Model.View, StringComparison.OrdinalIgnoreCase)).Label
+        ?? "All batches in this branch";
+}
+
+    <div class="row g-3 mb-4">
+        @foreach (var slice in slices)
+        {
+            var isActive = string.Equals(Model.View, slice.Key, StringComparison.OrdinalIgnoreCase);
+            <div class="col-6 col-lg-3">
+                <a asp-controller="Inventory" asp-action="Index" asp-route-view="@slice.Key"
+                   asp-route-search="@Model.SearchTerm"
+                   class="card border-0 shadow-sm h-100 text-decoration-none @(isActive ? "bg-teal-subtle" : "bg-white")">
+                    <div class="card-body text-center py-3">
+                        <div class="small text-muted"><i class="bi @slice.Icon me-1"></i>@slice.Label</div>
+                        <div class="fs-3 fw-bold @slice.Tone">@slice.Count</div>
+                    </div>
+                </a>
+            </div>
+        }
+        <div class="col-12 col-lg-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body text-center py-3">
+                    <div class="small text-muted"><i class="bi bi-cash-stack me-1"></i>Units in stock</div>
+                    <div class="fs-3 fw-bold text-success">@Model.TotalUnitsInStock</div>
+                    <div class="small text-muted">worth ৳ @Model.StockValue.ToString("N2")</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm sticky-top" style="top: 90px;">
+                <div class="card-header bg-white border-0 pt-4 px-4">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-arrow-repeat me-2 text-teal"></i>Restock by batch number</h6>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    <form id="restockForm" onsubmit="return false;">
+                        <div class="mb-3">
+                            <label class="form-label" for="restockBatchNumber">Batch number</label>
+                            <input id="restockBatchNumber" class="form-control" placeholder="e.g. NAPA-L-01" autocomplete="off" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="restockQuantity">Units to add</label>
+                            <input id="restockQuantity" type="number" min="1" class="form-control" placeholder="100" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="restockPrice">New selling price (optional)</label>
+                            <div class="input-group">
+                                <span class="input-group-text">৳</span>
+                                <input id="restockPrice" type="number" min="0" step="0.01" class="form-control" placeholder="unchanged" />
+                            </div>
+                        </div>
+                        <button id="btnRestock" type="submit" class="btn btn-teal-solid w-100">
+                            <i class="bi bi-box-arrow-in-down me-1"></i>Add stock
+                        </button>
+                        <div id="restockFeedback" class="form-text mt-3 text-muted">
+                            Existing batches are topped up; expired or frozen batches are returned to ACTIVE.
+                        </div>
+                    </form>
+                    <hr class="my-4" />
+                    <form asp-controller="Inventory" asp-action="Index" method="get" class="d-flex gap-2">
+                        <input type="hidden" name="view" value="@Model.View" />
+                        <input name="search" value="@Model.SearchTerm" class="form-control" placeholder="Search this list" />
+                        <button class="btn btn-teal-outline px-3" type="submit"><i class="bi bi-search"></i></button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0 pt-4 px-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-list-columns me-2 text-teal"></i>
+                        @sliceTitle
+                        @if (!string.IsNullOrWhiteSpace(Model.SearchTerm))
+                        {
+                            <span class="text-muted fw-normal">· matching “@Model.SearchTerm”</span>
+                        }
+                    </h6>
+                    <div class="d-flex align-items-center gap-3">
+                        <span class="small text-muted">Stock value ৳ @Model.StockValue.ToString("N2")</span>
+                        @if (!string.Equals(Model.View, "all", StringComparison.OrdinalIgnoreCase))
+                        {
+                            <a class="small fw-bold text-decoration-none" asp-controller="Inventory" asp-action="Index" asp-route-search="@Model.SearchTerm">
+                                Show all batches
+                            </a>
+                        }
+                    </div>
+                </div>
+                <div class="card-body px-0 pb-0">
+                    @if (!Model.Rows.Any())
+                    {
+                        <div class="text-center py-5">
+                            <i class="bi bi-inbox display-5 text-muted"></i>
+                            <p class="text-muted mt-3 mb-0">
+                @switch (Model.View)
+                {
+                    case "low":
+                        @:Nothing in this branch is under its minimum stock level.
+                        break;
+                    case "expiring":
+                        @:No active batch expires inside the warning window.
+                        break;
+                    case "expired":
+                        @:No expired batch is still on the shelf. Dispose writes them off.
+                        break;
+                    default:
+                        @:Nothing matches this search in your branch.
+                        break;
+                }
+                            </p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Medicine</th>
+                                        <th>Batch</th>
+                                        <th class="text-end">Stock</th>
+                                        <th class="text-end">Price</th>
+                                        <th class="text-end">Expiry</th>
+                                        <th class="text-end">Flag</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var row in Model.Rows)
+                                    {
+                                        <tr id="row-@row.BatchId">
+                                            <td>
+                                                <a class="fw-semibold text-decoration-none" asp-controller="Medicine" asp-action="Details" asp-route-id="@row.MedicineId">
+                                                    @row.BrandName
+                                                </a>
+                                                <div class="small text-muted">@row.GenericName</div>
+                                            </td>
+                                            <td>
+                                                <span class="badge bg-light text-dark border">@row.BatchNumber</span>
+                                                <div class="small text-muted">@row.Status</div>
+                                            </td>
+                                            <td class="text-end">
+                                                <span class="fw-bold @(row.IsLowStock ? "text-danger" : "text-success")">@row.RemainingQuantity</span>
+                                                <div class="small text-muted">/ @row.Unit · min @row.LowStockThreshold</div>
+                                            </td>
+                                            <td class="text-end">৳ @row.SellingPrice.ToString("N2")</td>
+                                            <td class="text-end">
+                                                @row.ExpiryDate.ToLocalTime().ToString("dd MMM yyyy")
+                                                <div class="small text-muted">
+                                                    @(row.DaysToExpiry < 0 ? $"{Math.Abs(row.DaysToExpiry)} days ago" : $"{row.DaysToExpiry} days left")
+                                                </div>
+                                            </td>
+                                            <td class="text-end">
+                                                <span class="badge @ExpiryBadge(row.ExpiryStatus)">@Html.Raw(ExpiryLabel(row.ExpiryStatus))</span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';
+    </script>
+    <script src="~/js/inventory-restock.js" asp-append-version="true"></script>
+}

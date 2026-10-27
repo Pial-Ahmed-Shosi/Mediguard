@@ -33,6 +33,12 @@ namespace MediGuard.Data
         // --- Public Storefront Catalog (Ticket 31) ---
         public DbSet<StorefrontProduct> StorefrontProducts { get; set; } = null!;
 
+        // --- Customer Shopping Cart ---
+        public DbSet<CartLine> CartItems { get; set; } = null!;
+
+        // --- Customer Saved Payment Instruments ---
+        public DbSet<SavedPaymentMethod> SavedPaymentMethods { get; set; } = null!;
+
         // --- Inventory Classification Tables (Ticket 19) ---
         public DbSet<Category> Categories { get; set; } = null!;
         public DbSet<Manufacturer> Manufacturers { get; set; } = null!;
@@ -295,6 +301,10 @@ namespace MediGuard.Data
                       .HasColumnType("numeric(10,2)")
                       .HasDefaultValue(0.00m);
 
+                entity.Property(o => o.DeliveryFee)
+                      .HasColumnType("numeric(10,2)")
+                      .HasDefaultValue(0.00m);
+
                 entity.Property(o => o.TotalAmount)
                       .HasColumnType("numeric(10,2)")
                       .IsRequired();
@@ -474,7 +484,7 @@ namespace MediGuard.Data
                 entity.HasOne(p => p.Pharmacy)
                       .WithMany()
                       .HasForeignKey(p => p.PharmacyId)
-                      .OnDelete(DeleteBehavior.SetNull);
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             // -------------------------------------------------------------
@@ -547,7 +557,7 @@ namespace MediGuard.Data
                 entity.HasOne(d => d.Pharmacy)
                       .WithMany()
                       .HasForeignKey(d => d.PharmacyId)
-                      .OnDelete(DeleteBehavior.SetNull);
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             // -------------------------------------------------------------
@@ -621,6 +631,12 @@ namespace MediGuard.Data
 
                 entity.HasIndex(p => new { p.PharmacyId, p.IsActive });
                 entity.HasIndex(p => p.CategoryId);
+                entity.HasIndex(p => p.MedicineId);
+
+                entity.HasOne(p => p.Medicine)
+                      .WithMany()
+                      .HasForeignKey(p => p.MedicineId)
+                      .OnDelete(DeleteBehavior.SetNull);
 
                 entity.HasOne(p => p.Pharmacy)
                       .WithMany()
@@ -634,6 +650,45 @@ namespace MediGuard.Data
 
                 entity.Property(p => p.UnitPrice)
                       .HasPrecision(12, 2);
+            });
+
+            // -------------------------------------------------------------
+            // Customer Shopping Cart Configuration
+            // -------------------------------------------------------------
+            builder.Entity<CartLine>(entity =>
+            {
+                entity.ToTable("cart_items");
+
+                entity.HasIndex(c => new { c.UserId, c.StorefrontProductId })
+                      .IsUnique()
+                      .HasDatabaseName("idx_cart_items_user_product");
+
+                entity.HasOne(c => c.User)
+                      .WithMany()
+                      .HasForeignKey(c => c.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(c => c.Product)
+                      .WithMany()
+                      .HasForeignKey(c => c.StorefrontProductId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // -------------------------------------------------------------
+            // Saved Payment Instruments Configuration
+            // -------------------------------------------------------------
+            builder.Entity<SavedPaymentMethod>(entity =>
+            {
+                entity.ToTable("saved_payment_methods");
+
+                entity.HasIndex(s => new { s.UserId, s.Provider, s.AccountTail })
+                      .IsUnique()
+                      .HasDatabaseName("idx_saved_methods_user_provider_tail");
+
+                entity.HasOne(s => s.User)
+                      .WithMany()
+                      .HasForeignKey(s => s.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // -------------------------------------------------------------

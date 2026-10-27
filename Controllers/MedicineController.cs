@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using MediGuard.Data;
+using MediGuard.Extensions;
 using MediGuard.Services;
 using MediGuard.Models.ViewModels;
 using MediGuard.Models.ViewModels.Medicine;
@@ -33,15 +34,7 @@ namespace MediGuard.Controllers
             _context = context;
         }
 
-        private Guid GetCurrentPharmacyId()
-        {
-            var claim = User.FindFirst("PharmacyId") ?? User.FindFirst(ClaimTypes.GroupSid);
-            if (claim != null && Guid.TryParse(claim.Value, out var pharmacyId))
-            {
-                return pharmacyId;
-            }
-            return Guid.Empty;
-        }
+        private Guid GetCurrentPharmacyId() => this.ResolvePharmacyId();
 
         [HttpGet]
         public async Task<IActionResult> Index()
@@ -115,10 +108,10 @@ namespace MediGuard.Controllers
                 Unit = m.Unit,
                 Price = m.Price,
                 IsRxOnly = m.IsRxOnly,
-                // Ticket 20 Schema Compliance: Using InventoryBatches instead of Batches
-                TotalAvailableStock = _context.InventoryBatches
+                RequiresPrescription = m.RequiresPrescription,
+                TotalAvailableStock = _context.Batches
                     .Where(b => b.MedicineId == m.Id && b.PharmacyId == pharmacyId && b.Status == "ACTIVE")
-                    .Sum(b => (int?)b.Quantity) ?? 0
+                    .Sum(b => b.RemainingQuantity)
             }).ToListAsync();
 
             return PartialView("_MedicineTable", medicines);

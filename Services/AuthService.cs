@@ -82,7 +82,23 @@ namespace MediGuard.Services
             }
 
             var roles = await _userManager.GetRolesAsync(user);
-            string primaryRole = roles.FirstOrDefault() ?? user.Role ?? "Regular User";
+            var canonicalRoles = roles
+                .Append(user.Role)
+                .Select(ApplicationRoles.Normalize)
+                .Where(r => !string.IsNullOrEmpty(r))
+                .Select(r => r!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            // Accounts created through self-registration only stored the Role string, so
+            // promote it to a real Identity role on first successful login.
+            var missingRoles = canonicalRoles.Where(r => !roles.Contains(r)).ToList();
+            if (missingRoles.Count > 0 && ApplicationRoles.All.Contains(missingRoles.First()))
+            {
+                await _userManager.AddToRoleAsync(user, missingRoles.First());
+            }
+
+            string primaryRole = canonicalRoles.FirstOrDefault() ?? ApplicationRoles.Customer;
 
             // Enforce domain check on login for managers
             if (primaryRole.Contains("Manager", StringComparison.OrdinalIgnoreCase) && user.Pharmacy != null)
@@ -106,10 +122,16 @@ namespace MediGuard.Services
                 new Claim(ClaimTypes.NameIdentifier, user.Id),
                 new Claim(ClaimTypes.Name, displayName),
                 new Claim(ClaimTypes.Email, user.Email!),
-                new Claim(ClaimTypes.Role, primaryRole),
                 new Claim("PharmacyId", user.PharmacyId?.ToString() ?? string.Empty),
                 new Claim("IsMediPlusActive", isMediPlusActive.ToString().ToLower())
             };
+
+            // One role claim per canonical role so IsInRole matches both the stored string
+            // and the promoted Identity role regardless of which spelling a view checks.
+            foreach (var role in canonicalRoles)
+            {
+                claims.Add(new Claim(ClaimTypes.Role, role));
+            }
 
             var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
             return (true, null, new ClaimsPrincipal(identity));

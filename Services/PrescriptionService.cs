@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using MediGuard.Data;
+using MediGuard.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace MediGuard.Services
@@ -15,7 +15,7 @@ namespace MediGuard.Services
             _context = context;
         }
 
-        public async Task ApprovePrescriptionAsync(Guid prescriptionId, string currentUserId)
+        public async Task ApprovePrescriptionAsync(Guid prescriptionId, string currentUserId, string? note = null)
         {
             var prescription = await _context.Prescriptions
                 .FirstOrDefaultAsync(p => p.Id == prescriptionId);
@@ -25,25 +25,32 @@ namespace MediGuard.Services
                 throw new KeyNotFoundException($"Prescription with ID '{prescriptionId}' was not found.");
             }
 
-            // 1. Update prescription status and auditor
+            var now = DateTime.UtcNow;
+
             prescription.Status = "APPROVED";
             prescription.VerifiedById = currentUserId;
+            prescription.VerifiedAt = now;
+            prescription.RejectionReason = null;
+            prescription.Notes = TrimNote(note);
+            prescription.UpdatedAt = now;
 
-            // 2. Update linked order to advance into delivery workflow
             if (prescription.OrderId != Guid.Empty)
             {
                 var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == prescription.OrderId);
                 if (order != null)
                 {
-                    order.DeliveryStatus = "PENDING";
-                    order.UpdatedAt = DateTime.UtcNow;
+                    // OrderStatus is the column the queue, dashboard and POS read.
+                    order.OrderStatus = OrderStatuses.Approved;
+                    order.Status = OrderStatuses.Approved;
+                    order.DeliveryStatus = OrderDeliveryStatuses.Pending;
+                    order.UpdatedAt = now;
                 }
             }
 
             await _context.SaveChangesAsync();
         }
 
-        public async Task RejectPrescriptionAsync(Guid prescriptionId, string reason)
+        public async Task RejectPrescriptionAsync(Guid prescriptionId, string reason, string? note = null, string? verifierId = null)
         {
             if (string.IsNullOrWhiteSpace(reason))
             {
@@ -58,22 +65,42 @@ namespace MediGuard.Services
                 throw new KeyNotFoundException($"Prescription with ID '{prescriptionId}' was not found.");
             }
 
-            // 1. Update prescription status and reason
+            var now = DateTime.UtcNow;
+
             prescription.Status = "REJECTED";
             prescription.RejectionReason = reason.Trim();
+            prescription.Notes = TrimNote(note);
+            if (!string.IsNullOrWhiteSpace(verifierId))
+            {
+                prescription.VerifiedById = verifierId;
+            }
+            prescription.VerifiedAt = now;
+            prescription.UpdatedAt = now;
 
-            // 2. Cancel linked order
             if (prescription.OrderId != Guid.Empty)
             {
                 var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == prescription.OrderId);
                 if (order != null)
                 {
-                    order.Status = "CANCELLED";
-                    order.UpdatedAt = DateTime.UtcNow;
+                    order.OrderStatus = OrderStatuses.Cancelled;
+                    order.Status = OrderStatuses.Cancelled;
+                    order.DeliveryStatus = OrderDeliveryStatuses.Cancelled;
+                    order.UpdatedAt = now;
                 }
             }
 
             await _context.SaveChangesAsync();
+        }
+
+        private static string? TrimNote(string? note)
+        {
+            var trimmed = note?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                return null;
+            }
+
+            return trimmed.Length > 1000 ? trimmed[..1000] : trimmed;
         }
     }
 }

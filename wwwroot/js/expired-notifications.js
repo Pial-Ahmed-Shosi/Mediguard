@@ -60,7 +60,7 @@
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    // Add AntiForgeryToken here if enabled
+                    'RequestVerificationToken': window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN || ''
                 },
                 body: JSON.stringify({ batchIds: batchIds, reason: reason })
             })
@@ -68,7 +68,9 @@
                 if(response.ok) {
                     location.reload(); // Reload page to update metrics and remove rows
                 } else {
-                    alert("Error processing disposal.");
+                    response.json()
+                        .then(body => alert(body.message || "Error processing disposal."))
+                        .catch(() => alert("Error processing disposal."));
                 }
             })
             .catch(error => console.error('Error:', error));
@@ -78,6 +80,10 @@
 
 // Status Filter Function
 function filterStatus(status) {
+    document.querySelectorAll('.ex-filters .btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('onclick').includes(`'${status}'`));
+    });
+
     const rows = document.querySelectorAll(".batch-row");
     rows.forEach(row => {
         const rowStatus = row.getAttribute("data-status");

@@ -132,7 +132,8 @@
 
         <!-- 3 Search Options Panel -->
         <div class="mg-search-container mb-4">
-            <form id="storefrontSearchForm" onsubmit="return false;">
+            <form id="storefrontSearchForm" method="get" action="/Storefront">
+                <input type="hidden" name="category" id="categoryField" value="@Model.SelectedCategory" />
                 <div class="row g-3 align-items-end">
 
                     <!-- Search Option 1: Medicine / Item Name -->
@@ -155,6 +156,7 @@
                         </label>
                         <input id="location"
                                name="location"
+                               value="@Model.LocationTerm"
                                class="form-control mg-input-field"
                                placeholder="e.g. Dhanmondi, Gulshan..."
                                maxlength="100" />
@@ -167,6 +169,7 @@
                         </label>
                         <input id="pharmacy"
                                name="pharmacy"
+                               value="@Model.PharmacyTerm"
                                class="form-control mg-input-field"
                                placeholder="e.g. Lazz Pharma, Square Hospital..."
                                maxlength="100" />
@@ -174,7 +177,7 @@
 
                     <!-- Action Button -->
                     <div class="col-12 col-md-2">
-                        <button type="button" id="btnFilter" class="btn btn-mg-search w-100">
+                        <button type="submit" id="btnFilter" class="btn btn-mg-search w-100">
                             <i class="bi bi-search"></i> Find Items
                         </button>
                     </div>
@@ -185,51 +188,33 @@
 
         <!-- Category Navigational Pills -->
         <div class="mg-pills-row mb-4" id="categoryPillContainer">
-            <button class="btn mg-pill-btn active" data-category="All">
+            <a class="btn mg-pill-btn @(string.IsNullOrWhiteSpace(Model.SelectedCategory) ? "active" : "")"
+               asp-controller="Storefront" asp-action="Index"
+               asp-route-search="@Model.SearchTerm"
+               asp-route-pharmacy="@Model.PharmacyTerm"
+               asp-route-location="@Model.LocationTerm">
                 <i class="bi bi-grid-fill"></i> All
-            </button>
-            @if (Model.Categories != null && Model.Categories.Any())
+            </a>
+            @foreach (var item in Model.Categories)
             {
-                foreach (var item in Model.Categories)
-                {
-                    <button class="btn mg-pill-btn" data-category="@item">
-                        <i class="bi bi-capsule"></i> @item
-                    </button>
-                }
-            }
-            else
-            {
-                <button class="btn mg-pill-btn" data-category="Tablets & Capsules">
-                    <i class="bi bi-capsule"></i> Tablets & Capsules
-                </button>
-                <button class="btn mg-pill-btn" data-category="Syrups & Liquids">
-                    <i class="bi bi-droplet"></i> Syrups & Liquids
-                </button>
-                <button class="btn mg-pill-btn" data-category="Injections">
-                    <i class="bi bi-eyedropper"></i> Injections
-                </button>
-                <button class="btn mg-pill-btn" data-category="Devices">
-                    <i class="bi bi-cpu"></i> Devices
-                </button>
-                <button class="btn mg-pill-btn" data-category="IV Fluids">
-                    <i class="bi bi-moisture"></i> IV Fluids
-                </button>
-                <button class="btn mg-pill-btn" data-category="Bandages">
-                    <i class="bi bi-bandaid"></i> Bandages
-                </button>
+                <a class="btn mg-pill-btn @(Model.SelectedCategory == item ? "active" : "")"
+                   asp-controller="Storefront" asp-action="Index"
+                   asp-route-search="@Model.SearchTerm"
+                   asp-route-pharmacy="@Model.PharmacyTerm"
+                   asp-route-location="@Model.LocationTerm"
+                   asp-route-category="@item">
+                    <i class="bi bi-capsule"></i> @item
+                </a>
             }
         </div>
 
         <!-- 4-Column Product Grid -->
         <div class="row g-3 g-md-4" id="productGrid">
-            @if (Model.Products != null && Model.Products.Any())
+            @if (Model.Products.Any())
             {
                 foreach (var product in Model.Products)
                 {
-                    <div class="col-12 col-sm-6 col-lg-4 col-xl-3 product-item-col"
-                         data-brand="@(product.BrandName?.ToLower() ?? "")"
-                         data-generic="@(product.GenericName?.ToLower() ?? "")"
-                         data-category="@(product.Category?.Name ?? "")">
+                    <div class="col-12 col-sm-6 col-lg-4 col-xl-3 product-item-col">
                         @await Html.PartialAsync("_ProductCard", product)
                     </div>
                 }
@@ -238,37 +223,27 @@
             {
                 <div class="col-12 text-center py-5" id="emptyState">
                     <i class="bi bi-search fs-1 text-muted"></i>
-                    <h5 class="mt-3 text-secondary">No products available</h5>
-                    <p class="text-muted small">There are currently no products matching the storefront criteria.</p>
+                    <h5 class="mt-3 text-secondary">No matching products found</h5>
+                    <p class="text-muted small mb-3">
+                        @if (Model.IsFiltered)
+                        {
+                            <text>Nothing matched your medicine, pharmacy or location filters.</text>
+                        }
+                        else
+                        {
+                            <text>No medicines are listed on the storefront right now.</text>
+                        }
+                    </p>
+                    @if (Model.IsFiltered)
+                    {
+                        <a class="btn btn-teal-outline btn-sm" asp-controller="Storefront" asp-action="Index">
+                            <i class="bi bi-x-circle me-1"></i>Clear all filters
+                        </a>
+                    }
                 </div>
             }
         </div>
 
-        <!-- Client-Side No Search Results Fallback -->
-        <div id="noResultsMessage" class="text-center py-5 d-none">
-            <i class="bi bi-search fs-1 text-muted"></i>
-            <h5 class="mt-3 text-secondary">No matching products found</h5>
-            <p class="text-muted small">Try refining your search terms or selecting a different category filter.</p>
-        </div>
-
-    </div>
-</div>
-
-<!-- Prescription Warning Toast Notification -->
-<div id="mg-cart-notice"
-     class="mg-cart-notice position-fixed bottom-0 end-0 p-3"
-     style="z-index: 1090;"
-     role="status"
-     aria-live="polite"
-     hidden>
-    <div class="toast align-items-center text-white bg-dark border-0 shadow-lg show" role="alert">
-        <div class="d-flex">
-            <div class="toast-body d-flex align-items-center gap-2">
-                <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0"></i>
-                <span id="mg-cart-notice-text" class="small fw-normal"></span>
-            </div>
-            <button type="button" class="btn-close btn-close-white me-2 m-auto" id="mg-cart-notice-close" aria-label="Close"></button>
-        </div>
     </div>
 </div>
 

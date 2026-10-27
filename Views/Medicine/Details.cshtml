@@ -1,0 +1,136 @@
+@model MediGuard.Models.ViewModels.Medicine.MedicineDetailViewModel
+@{
+    ViewData["Title"] = Model!.BrandName;
+
+    string StockTone(int qty) => qty <= 0 ? "text-danger" : (qty < 10 ? "text-warning" : "text-success");
+    string ExpiryTone(DateTime expiry)
+    {
+        var days = (expiry.Date - DateTime.Today).Days;
+        return days < 0 ? "text-danger" : (days <= 60 ? "text-warning" : "text-success");
+    }
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <a class="btn btn-sm btn-teal-outline mb-2" asp-controller="Medicine" asp-action="Index">
+                <i class="bi bi-arrow-left me-1"></i>Back to catalog
+            </a>
+            <h3 class="fw-bold mb-1 text-teal">@Model.BrandName</h3>
+            <p class="text-muted mb-0">@Model.GenericName</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-teal-outline px-4" asp-controller="Medicine" asp-action="Edit" asp-route-id="@Model.Id">
+                <i class="bi bi-pencil me-1"></i>Edit
+            </a>
+            <a class="btn btn-teal-solid px-4" asp-controller="Inventory" asp-action="CreateBatch" asp-route-medicineId="@Model.Id">
+                <i class="bi bi-plus-circle me-1"></i>Add stock
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white border-0 pt-4 px-4">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-info-circle me-2 text-teal"></i>Medicine information</h6>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-5 text-muted fw-normal">Barcode</dt>
+                        <dd class="col-sm-7 fw-semibold">@((string.IsNullOrWhiteSpace(Model.Barcode) ? "—" : Model.Barcode))</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Category</dt>
+                        <dd class="col-sm-7 fw-semibold">@((string.IsNullOrWhiteSpace(Model.CategoryName) ? "—" : Model.CategoryName))</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Manufacturer</dt>
+                        <dd class="col-sm-7 fw-semibold">@((string.IsNullOrWhiteSpace(Model.ManufacturerName) ? "—" : Model.ManufacturerName))</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Unit</dt>
+                        <dd class="col-sm-7 fw-semibold">@Model.Unit</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Unit price</dt>
+                        <dd class="col-sm-7 fw-semibold">৳ @Model.Price.ToString("N2")</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Sale type</dt>
+                        <dd class="col-sm-7">
+                            @if (Model.IsRxOnly)
+                            {
+                                <span class="badge bg-warning text-dark"><i class="bi bi-prescription me-1"></i>Rx only</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>OTC</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Status</dt>
+                        <dd class="col-sm-7">
+                            @if (Model.IsActive)
+                            {
+                                <span class="badge bg-success-subtle text-success">Active</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary-subtle text-secondary">Inactive</span>
+                            }
+                        </dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Total available stock</dt>
+                        <dd class="col-sm-7 fw-bold @StockTone(Model.TotalStock)">@Model.TotalStock @Model.Unit</dd>
+
+                        <dt class="col-sm-5 text-muted fw-normal">Added on</dt>
+                        <dd class="col-sm-7 fw-semibold">@Model.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, hh:mm tt")</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-white border-0 pt-4 px-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-box-seam me-2 text-teal"></i>Active batches</h6>
+                    <span class="small text-muted">@Model.ActiveBatches.Count batch(es)</span>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    @if (!Model.ActiveBatches.Any())
+                    {
+                        <div class="text-center py-5">
+                            <i class="bi bi-inbox display-5 text-muted"></i>
+                            <p class="text-muted mt-3 mb-0">No batches are stocked for this medicine yet.</p>
+                            <a class="btn btn-sm btn-teal-solid mt-3 px-4" asp-controller="Inventory" asp-action="CreateBatch" asp-route-medicineId="@Model.Id">
+                                Add first batch
+                            </a>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Batch number</th>
+                                        <th class="text-end">Quantity</th>
+                                        <th class="text-end">Expiry</th>
+                                        <th class="text-end">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var batch in Model.ActiveBatches)
+                                    {
+                                        <tr>
+                                            <td class="fw-semibold">@batch.BatchNumber</td>
+                                            <td class="text-end fw-semibold @StockTone(batch.Quantity)">@batch.Quantity</td>
+                                            <td class="text-end @ExpiryTone(batch.ExpiryDate)">@batch.ExpiryDate.ToLocalTime().ToString("dd MMM yyyy")</td>
+                                            <td class="text-end"><span class="badge bg-light text-dark border">@batch.Status</span></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

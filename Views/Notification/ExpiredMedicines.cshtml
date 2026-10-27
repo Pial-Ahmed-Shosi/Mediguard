@@ -1,6 +1,8 @@
 ﻿@model MediGuard.Models.ViewModels.ExpiredNotificationViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     ViewData["Title"] = "Expired & Near-Expiry Medicines";
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
 
 <style>
@@ -470,7 +472,7 @@
                 <div class="ex-m-icon"><i class="bi bi-cash-stack"></i></div>
                 <div>
                     <p class="ex-m-label">Financial value at risk</p>
-                    <p class="ex-m-value">$@Model.FinancialValueAtRisk.ToString("0.00")</p>
+                    <p class="ex-m-value">৳ @Model.FinancialValueAtRisk.ToString("N2")</p>
                 </div>
             </div>
         </div>
@@ -583,5 +585,6 @@
 </div>
 
 @section Scripts {
+    <script>window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';</script>
     <script src="~/js/expired-notifications.js"></script>
 }

@@ -26,6 +26,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const statusBadge = document.getElementById('rxStatusBadge');
     const rejectionBox = document.getElementById('rxRejectionBox');
     const rejectionText = document.getElementById('rxRejectionText');
+    const pharmacistNote = document.getElementById('pharmacistNote');
+
+    function noteValue() {
+        return pharmacistNote ? pharmacistNote.value.trim() : '';
+    }
 
     // ---------- Document viewer (presentation only; the file is never modified) ----------
     const MIN_ZOOM = 0.25;
@@ -236,14 +241,14 @@ document.addEventListener('DOMContentLoaded', function () {
     if (btnApprove) {
         btnApprove.addEventListener('click', async function () {
             if (!prescriptionId) return;
-            if (!confirm('Approve this prescription and move the order to PROCESSING?')) return;
+            if (!confirm('Approve this prescription and release the order for preparation?')) return;
 
             setBusy(true);
             try {
-                const data = await postJson(approveUrl, { prescriptionId: prescriptionId });
+                const data = await postJson(approveUrl, { prescriptionId: prescriptionId, note: noteValue() });
                 lockDecision('APPROVED', 'bg-success');
                 showAlert('success', (data.message || 'Prescription approved successfully.') +
-                    ' The order is moving to PROCESSING.');
+                    ' The order is now marked APPROVED and waiting in the preparation queue.');
             } catch (err) {
                 showAlert('danger', err.message);
                 setBusy(false);
@@ -305,7 +310,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             setBusy(true);
             try {
-                const data = await postJson(rejectUrl, { prescriptionId: prescriptionId, reason: reason });
+                const data = await postJson(rejectUrl, { prescriptionId: prescriptionId, reason: reason, note: noteValue() });
 
                 const modal = getRejectModal();
                 if (modal) modal.hide();

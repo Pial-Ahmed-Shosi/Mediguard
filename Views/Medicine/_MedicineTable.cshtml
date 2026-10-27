@@ -35,11 +35,9 @@ else
                             @stockText
                         </span>
 
-                        <!-- Fake rating for visual match (remove if not desired) -->
                         <span class="badge bg-white text-dark border position-absolute top-0 end-0 m-2"
                               style="font-size: 0.75rem;">
-                            <i class="bi bi-star-fill text-warning"></i>
-                            @(Math.Round(3.8 + (item.Id.GetHashCode() % 12) * 0.1, 1))
+                            @item.Unit
                         </span>
                     </div>
 
@@ -95,23 +93,23 @@ else
                         <!-- Footer: Price placeholder + Actions -->
                         <div class="mt-auto pt-2 border-top">
                             <div class="d-flex justify-content-between align-items-center">
-                                <!-- Price area – no price field in model, so show unit only -->
+                                <!-- Price -->
                                 <div>
-                                    <span class="price-tag">—</span>
+                                    <span class="price-tag">৳ @item.Price.ToString("N2")</span>
                                     <span class="unit-label">/ @item.Unit.ToLower()</span>
                                 </div>
 
                                 <!-- Action buttons -->
                                 <div class="btn-group btn-group-sm">
+                                    <a href="/Medicine/Details/@item.Id"
+                                       class="btn btn-outline-dark"
+                                       title="Details and batches">
+                                        <i class="bi bi-list-ul"></i>
+                                    </a>
                                     <a href="/Medicine/Edit/@item.Id"
                                        class="btn btn-outline-secondary"
                                        title="Edit">
                                         <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <a href="/Medicine/Batches/@item.Id"
-                                       class="btn btn-outline-info"
-                                       title="View Batches">
-                                        <i class="bi bi-box-seam"></i>
                                     </a>
                                     <a href="/Inventory/CreateBatch?medicineId=@item.Id"
                                        class="btn btn-success"

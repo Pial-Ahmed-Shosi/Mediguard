@@ -1,0 +1,103 @@
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    ViewData["Title"] = "My deliveries";
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1 text-teal"><i class="bi bi-bicycle me-2"></i>My delivery tasks</h3>
+            <p class="text-muted mb-0">Pick up from the branch, deliver to the customer, and confirm the hand-over.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-teal-outline" asp-controller="Account" asp-action="UserProfile">
+                <i class="bi bi-person me-1"></i>My profile
+            </a>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills mb-4 gap-2" id="deliveryTabs">
+        <li class="nav-item">
+            <button class="btn mg-pill-btn active" data-status="PENDING" type="button">
+                <i class="bi bi-hourglass-split"></i> To deliver
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="btn mg-pill-btn" data-status="DONE" type="button">
+                <i class="bi bi-check2-circle"></i> Completed
+            </button>
+        </li>
+        <li class="nav-item">
+            <button class="btn mg-pill-btn" data-status="CANCELLED" type="button">
+                <i class="bi bi-x-circle"></i> Cancelled
+            </button>
+        </li>
+    </ul>
+
+    <div id="deliverySummary" class="row g-3 mb-4">
+        <div class="col-6 col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body py-3 text-center">
+                    <div class="small text-muted">Tasks shown</div>
+                    <div class="fs-3 fw-bold text-teal" id="statCount">0</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body py-3 text-center">
+                    <div class="small text-muted">Order value on screen</div>
+                    <div class="fs-5 fw-bold text-success" id="statValue">৳ 0.00</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-3 text-center">
+                    <div class="small text-muted mb-1">Cash you must hand over to the branch</div>
+                    <button class="btn btn-sm btn-teal-solid" id="btnTotalCash" type="button">
+                        <i class="bi bi-cash-stack me-1"></i>Copy cash report
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="deliveryList" class="row g-3">
+        <div class="col-12 text-center py-5 text-muted">
+            <span class="spinner-border spinner-border-sm me-2"></span>Loading your tasks…
+        </div>
+    </div>
+</div>
+
+@section Styles {
+    <style>
+        .mg-pill-btn {
+            border-radius: 50rem;
+            padding: 0.4rem 1.1rem;
+            font-size: 0.825rem;
+            font-weight: 500;
+            border: 1px solid #e0e0e0;
+            color: #333333;
+            background-color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            white-space: nowrap;
+        }
+
+            .mg-pill-btn.active {
+                background-color: var(--mg-teal);
+                color: #ffffff;
+                border-color: var(--mg-teal);
+            }
+    </style>
+}
+
+@section Scripts {
+    <script>
+        window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';
+    </script>
+    <script src="~/js/delivery-tasks.js" asp-append-version="true"></script>
+}

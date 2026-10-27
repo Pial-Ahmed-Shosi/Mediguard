@@ -1,0 +1,56 @@
+@model IEnumerable<MediGuard.Models.Category>
+@{
+    ViewData["Title"] = "Categories";
+    var categories = Model?.ToList() ?? new List<MediGuard.Models.Category>();
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1 text-teal"><i class="bi bi-tags me-2"></i>Medicine categories</h3>
+            <p class="text-muted mb-0">Branch-scoped labels used to group medicines and storefront products.</p>
+        </div>
+        <a class="btn btn-teal-solid px-4 py-2" asp-controller="Category" asp-action="Create">
+            <i class="bi bi-plus-lg me-1"></i> New category
+        </a>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Name</th>
+                        <th>Description</th>
+                        <th class="text-end">Created</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var category in categories)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@category.Name</td>
+                            <td class="text-muted">@((string.IsNullOrWhiteSpace(category.Description) ? "—" : category.Description))</td>
+                            <td class="text-end text-muted small">@category.CreatedAt.ToLocalTime().ToString("dd MMM yyyy")</td>
+                            <td class="text-end">
+                                <a class="btn btn-sm btn-teal-outline" asp-controller="Category" asp-action="Edit" asp-route-id="@category.Id">
+                                    <i class="bi bi-pencil me-1"></i>Edit
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                    @if (categories.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4" class="text-center text-muted py-5">
+                                <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+                                No categories yet. Create one so medicines can be grouped.
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

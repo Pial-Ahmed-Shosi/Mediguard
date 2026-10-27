@@ -11,7 +11,7 @@ using MediGuard.Services;
 
 namespace MediGuard.Controllers
 {
-    [Authorize(Roles = "Manager")]
+    [Authorize(Roles = "Pharmacy Manager,Manager,Pharmacist,Admin")]
     public class AuditController : Controller
     {
         private readonly IAuditLogService _auditLogService;

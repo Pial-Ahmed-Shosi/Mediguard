@@ -1,15 +1,21 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MediGuard.Extensions;
+using MediGuard.Filters;
+using MediGuard.Middlewares;
+using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
-using MediGuard.Filters;
 
 namespace MediGuard.Controllers
 {
-    [Authorize] // Enforces standard login for all actions in this controller
+    /// <summary>
+    /// Staff directory. Branch managers see their own team; platform admins see every branch.
+    /// </summary>
+    [Authorize]
     public class UserController : Controller
     {
         private readonly IUserService _userService;
@@ -19,59 +25,69 @@ namespace MediGuard.Controllers
             _userService = userService;
         }
 
-      
         //  Staff List Page (Initial Load)
-      
         [HttpGet]
         [HasPermission("staff.view")]
         public async Task<IActionResult> Index()
         {
-            Guid pharmacyId = GetCurrentTenantId();
-            var model = await _userService.GetStaffListAsync(pharmacyId, search: "", roleFilter: "", page: 1);
+            if (!TryGetTenantScope(out Guid? scope))
+            {
+                return Forbid();
+            }
+
+            var model = await _userService.GetStaffListAsync(scope, search: "", roleFilter: "", statusFilter: "", page: 1);
             return View(model);
         }
 
-        //  Fetch Staff Table (AJAX Search & Filter)
-  
+        //  Fetch Staff Table (AJAX search & filter)
         [HttpGet]
         [HasPermission("staff.view")]
-        public async Task<IActionResult> GetStaffList(string search = "", string roleFilter = "", int page = 1)
+        public async Task<IActionResult> GetStaffList(string search = "", string roleFilter = "", string statusFilter = "", int page = 1)
         {
-            Guid pharmacyId = GetCurrentTenantId();
-            var model = await _userService.GetStaffListAsync(pharmacyId, search, roleFilter, page);
-
-            return PartialView("_UserListTable", model);
+            return await RenderStaffTableAsync(search, roleFilter, statusFilter, page);
         }
 
-    
-        // Alias endpoint used by user-management.js for live search and filter tabs
-      
+        //  Alias endpoint used by user-management.js for live search and filter tabs
         [HttpGet]
         [HasPermission("staff.view")]
         public async Task<IActionResult> GetFilteredUsers(string searchTerm = "", string role = "All", string status = "All", int page = 1)
         {
-            Guid pharmacyId = GetCurrentTenantId();
-            string roleFilter = (role == "All") ? "" : role;
-            var model = await _userService.GetStaffListAsync(pharmacyId, searchTerm, roleFilter, page);
+            return await RenderStaffTableAsync(searchTerm, role, status, page);
+        }
 
+        private async Task<IActionResult> RenderStaffTableAsync(string search, string roleFilter, string statusFilter, int page)
+        {
+            if (!TryGetTenantScope(out Guid? scope))
+            {
+                return Forbid();
+            }
+
+            if (string.Equals(roleFilter, "All", StringComparison.OrdinalIgnoreCase))
+            {
+                roleFilter = string.Empty;
+            }
+
+            var model = await _userService.GetStaffListAsync(scope, search, roleFilter, statusFilter, page);
             return PartialView("_UserListTable", model);
         }
 
-
         //  Create New Staff Account
-       
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HasPermission("staff.create")]
         public async Task<IActionResult> CreateStaff([FromBody] CreateStaffViewModel model)
         {
-            if (!ModelState.IsValid)
+            if (!ModelState.IsValid || model == null)
             {
                 return BadRequest(new { success = false, message = "Invalid data provided." });
             }
 
-            Guid pharmacyId = GetCurrentTenantId();
-            var (success, message, tempPassword) = await _userService.CreateStaffAsync(pharmacyId, model);
+            if (!TryGetTenantScope(out Guid? scope) || scope == null)
+            {
+                return BadRequest(new { success = false, message = "Staff accounts must be created inside a pharmacy branch." });
+            }
+
+            var (success, message, tempPassword) = await _userService.CreateStaffAsync(scope.Value, model);
 
             if (!success)
             {
@@ -81,13 +97,29 @@ namespace MediGuard.Controllers
             return Ok(new { success = true, message, tempPassword });
         }
 
-        // -------------------------------------------------------------------------
-        // 4. Update Staff Permissions
-        // -------------------------------------------------------------------------
+        //  Current effective permissions for one staff member (feeds the assignment modal)
+        [HttpGet]
+        [HasPermission("staff.permissions")]
+        public async Task<IActionResult> Permissions(string id)
+        {
+            if (!TryGetTenantScope(out Guid? scope))
+            {
+                return Forbid();
+            }
+
+            var data = await _userService.GetPermissionsAsync(scope, id);
+            if (data == null)
+            {
+                return NotFound(new { success = false, message = "Staff member not found in your branch." });
+            }
+
+            return Json(new { success = true, data });
+        }
+
+        //  Update Staff Permissions
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HasPermission("staff.permissions")]
-        [RequiresMediPlus]
         public async Task<IActionResult> UpdatePermissions([FromBody] UpdatePermissionsViewModel model)
         {
             if (!ModelState.IsValid || model == null)
@@ -95,29 +127,48 @@ namespace MediGuard.Controllers
                 return BadRequest(new { success = false, message = "Invalid permission update payload." });
             }
 
-            Guid pharmacyId = GetCurrentTenantId();
+            if (!TryGetTenantScope(out Guid? scope))
+            {
+                return Forbid();
+            }
 
-            // Passes List<int> PermissionIds to IUserService.UpdatePermissionsAsync
-            var (success, message) = await _userService.UpdatePermissionsAsync(pharmacyId, model.UserId, model.PermissionIds);
+            // Medi+ B2B access can only be handed out while the branch subscription is live.
+            bool mediPlusRequested = model.Permissions
+                .Contains(PermissionCodes.B2BMediPlusAccess, StringComparer.OrdinalIgnoreCase);
+
+            if (mediPlusRequested && HttpContext.Items[TenantRbacMiddleware.IsMediPlusActiveKey] is not true)
+            {
+                return BadRequest(new { success = false, message = "Medi+ B2B access requires an active subscription for this branch." });
+            }
+
+            var (success, message) = await _userService.UpdatePermissionsAsync(
+                scope, model.UserId, model.Permissions, model.RevokedPermissions);
 
             if (!success)
             {
-                return BadRequest(new{ success =false, message });
+                return BadRequest(new { success = false, message });
             }
 
-            return Ok(new { success =true, message });
+            return Ok(new { success = true, message });
         }
 
-        //  Helper Method to Retrieve Current Tenant (Pharmacy) ID
-        private Guid GetCurrentTenantId()
+        /// <summary>
+        /// Branch id for tenant staff, null for a platform admin browsing all branches,
+        /// and false for an account that belongs to neither.
+        /// </summary>
+        private bool TryGetTenantScope(out Guid? scope)
         {
-            // Retrieve the PharmacyId from HttpContext.Items, which is set by the TenantIdentificationMiddleware
-            if (HttpContext.Items["PharmacyId"] is Guid pharmacyId)
+            var pharmacyId = this.ResolvePharmacyId();
+            if (pharmacyId != Guid.Empty)
             {
-                return pharmacyId;
+                scope = pharmacyId;
+                return true;
             }
-            // If PharmacyId is not present or invalid, throw an exception
-            throw new UnauthorizedAccessException("Current user tenant identity (PharmacyId) is missing or invalid in context.");
+
+            var role = HttpContext.Items[TenantRbacMiddleware.UserRoleKey] as string;
+            bool isPlatformAdmin = ApplicationRoles.Is(role, ApplicationRoles.Admin);
+            scope = isPlatformAdmin ? null : Guid.Empty;
+            return isPlatformAdmin;
         }
     }
 }

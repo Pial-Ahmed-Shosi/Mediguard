@@ -1,0 +1,86 @@
+@model MediGuard.Models.ViewModels.BranchStateViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+
+@{
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+}
+
+<div class="d-flex align-items-center flex-wrap gap-2">
+    <span id="branchOpenBadge" class="badge @(Model.IsOpen ? "text-bg-success" : "text-bg-secondary")">
+        <i class="bi @(Model.IsOpen ? "bi-check-circle" : "bi-slash-circle") me-1"></i>@(Model.IsOpen ? "Open" : "Closed")
+    </span>
+
+    @if (Model.CanToggle)
+    {
+        <div class="form-check form-switch mb-0 ps-0">
+            <label class="d-flex align-items-center gap-2 mb-0 small fw-semibold text-dark" for="branchOpenSwitch">
+                <input class="form-check-input m-0" style="margin-left:0;" type="checkbox" role="switch"
+                       id="branchOpenSwitch" @(Model.IsOpen ? "checked" : "") />
+                <span>Branch trading</span>
+            </label>
+        </div>
+    }
+
+    <span class="small text-muted">since @Model.ChangedAtText</span>
+</div>
+
+@if (Model.CanToggle)
+{
+    <div id="branchOpenFeedback" class="small text-muted mt-1">
+        Closing the branch hides nothing from customers but pauses new online orders until you reopen.
+    </div>
+
+    <script>
+        (function () {
+            const token = '@antiforgeryToken';
+            const switchInput = document.getElementById('branchOpenSwitch');
+            const badge = document.getElementById('branchOpenBadge');
+            const feedback = document.getElementById('branchOpenFeedback');
+            if (!switchInput || !badge || !feedback) {
+                return;
+            }
+
+            function paint(open) {
+                badge.className = 'badge ' + (open ? 'text-bg-success' : 'text-bg-secondary');
+                badge.innerHTML = '<i class="bi ' + (open ? 'bi-check-circle' : 'bi-slash-circle') + ' me-1"></i>' + (open ? 'Open' : 'Closed');
+            }
+
+            switchInput.addEventListener('change', async function () {
+                const wanted = switchInput.checked;
+                switchInput.disabled = true;
+                feedback.className = 'small text-muted mt-1';
+                feedback.textContent = 'Saving…';
+
+                try {
+                    const response = await fetch('/Branch/ToggleOpen', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'RequestVerificationToken': token
+                        },
+                        body: JSON.stringify({ isOpen: wanted })
+                    });
+
+                    const data = await response.json();
+
+                    if (data.success) {
+                        switchInput.checked = !!data.isOpen;
+                        paint(!!data.isOpen);
+                        feedback.className = 'small text-success mt-1';
+                        feedback.textContent = data.message || 'Saved.';
+                    } else {
+                        switchInput.checked = !wanted;
+                        feedback.className = 'small text-danger mt-1';
+                        feedback.textContent = data.message || 'The branch state could not be saved.';
+                    }
+                } catch (error) {
+                    switchInput.checked = !wanted;
+                    feedback.className = 'small text-danger mt-1';
+                    feedback.textContent = 'Could not reach the server. Try again.';
+                } finally {
+                    switchInput.disabled = false;
+                }
+            });
+        })();
+    </script>
+}

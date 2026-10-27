@@ -14,6 +14,10 @@ namespace MediGuard.Models
 
         public string? PersonalInfoNote { get; set; }
 
+        /// <summary>Site-relative or storage URL for the avatar shown on dashboards and rider cards.</summary>
+        [MaxLength(500)]
+        public string? ProfilePhotoUrl { get; set; }
+
         [MaxLength(50)]
         public string Role { get; set; } = "Staff";
 

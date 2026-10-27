@@ -5,8 +5,10 @@
 
     var isSuccess = Model.IsPaymentSuccessful;
     var isFailed = Model.IsPaymentFailed;
+    var isCash = Model.IsCashOnDelivery;
+    var accepted = isSuccess || isCash;
 
-    var statusClass = isSuccess
+    var statusClass = accepted
         ? "status-banner-success"
         : isFailed
             ? "status-banner-failure"
@@ -14,9 +16,11 @@
 
     var statusTitle = isSuccess
         ? "Order & Payment Successful!"
-        : isFailed
-            ? "Payment Unsuccessful"
-            : "Payment Processing";
+        : isCash
+            ? "Order Placed — Pay on Delivery"
+            : isFailed
+                ? "Payment Unsuccessful"
+                : "Payment Processing";
 
     var statusMessage = !string.IsNullOrWhiteSpace(Model.PaymentStatusMessage)
         ? Model.PaymentStatusMessage
@@ -114,7 +118,7 @@
                         <!-- Dynamic Visual Outcome Banner -->
                         <div class="confirmation-banner @statusClass" role="status" aria-live="polite">
                             <div class="banner-icon-wrapper">
-                                @if (isSuccess)
+                                @if (accepted)
                                 {
                                     <div class="status-icon icon-success">
                                         <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="currentColor" viewBox="0 0 16 16">
@@ -143,8 +147,16 @@
                         <!-- Fulfillment Expectation Badge -->
                         <div class="delivery-time-badge" role="note">
                             <span class="badge-clock-icon">🕒</span>
-                            <span>Estimated delivery: <strong>@Model.EstimatedDeliveryTimeframe</strong></span>
+                            <span>Estimated delivery: <strong>@Model.EstimatedDeliveryTimeframe</strong> after the pharmacy accepts the order.</span>
                         </div>
+
+                        @if (Model.RequiresPharmacyApproval)
+                        {
+                            <div class="failure-help-box" style="background-color:#eef8f6;border-left-color:#0d9488;color:#0f5147;">
+                                <strong>Prescription check:</strong> this order holds prescription medicine, so a pharmacist must approve it before packing.
+                                Upload or re-check your prescription in <a asp-controller="Prescription" asp-action="MyPrescriptions">My prescriptions</a>.
+                            </div>
+                        }
 
                         <!-- Order & Payment Metadata Summary -->
                         <div class="metadata-section">
@@ -164,11 +176,15 @@
                                 </div>
 
                                 <div class="meta-item">
-                                    <span class="meta-label">Payment Status</span>
+                                    <span class="meta-label">Payment status</span>
                                     <span class="meta-value">
                                         @if (isSuccess)
                                         {
                                             <span class="pill-badge pill-success">Paid</span>
+                                        }
+                                        else if (isCash)
+                                        {
+                                            <span class="pill-badge pill-warning">Pay on delivery</span>
                                         }
                                         else if (isFailed)
                                         {
@@ -182,7 +198,25 @@
                                 </div>
 
                                 <div class="meta-item">
-                                    <span class="meta-label">Payment Method</span>
+                                    <span class="meta-label">Pharmacy</span>
+                                    <span class="meta-value fw-bold">@Model.PharmacyName</span>
+                                </div>
+
+                                <div class="meta-item">
+                                    <span class="meta-label">Items reserved</span>
+                                    <span class="meta-value">@Model.ItemCount unit(s)</span>
+                                </div>
+
+                                @if (!string.IsNullOrWhiteSpace(Model.DeliveryAddress))
+                                {
+                                    <div class="meta-item">
+                                        <span class="meta-label">Deliver to</span>
+                                        <span class="meta-value">@Model.DeliveryAddress</span>
+                                    </div>
+                                }
+
+                                <div class="meta-item">
+                                    <span class="meta-label">Payment method</span>
                                     <span class="meta-value fw-bold">
                                         @(string.IsNullOrWhiteSpace(Model.PaymentMethod) ? "Cash / Online Payment" : Model.PaymentMethod)
                                     </span>

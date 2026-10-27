@@ -193,13 +193,17 @@
         <!-- Verified Quality -->
         <div class="mg-meta-item text-truncate">
             <i class="bi bi-shield-check"></i>
-            <span>Verified Quality Assurance</span>
+            <span>@(Model.StockQuantity > 0 ? Model.StockQuantity + " in stock" : "Out of stock")</span>
         </div>
 
         <!-- Partner Pharmacy -->
-        <div class="mg-meta-item text-truncate mb-3">
+        <div class="mg-meta-item text-truncate mb-3" title="@(Model.Pharmacy?.Name ?? "") @(Model.Pharmacy?.City ?? "")">
             <i class="bi bi-shop"></i>
-            <span>Partner Pharmacy</span>
+            <span>@(string.IsNullOrWhiteSpace(Model.Pharmacy?.Name) ? "Partner Pharmacy" : Model.Pharmacy.Name)</span>
+            @if (!string.IsNullOrWhiteSpace(Model.Pharmacy?.City))
+            {
+                <span class="ms-1 text-muted">&#183; @Model.Pharmacy.City</span>
+            }
         </div>
 
         <!-- Bottom Row: Price & Circular Cart Action Button -->

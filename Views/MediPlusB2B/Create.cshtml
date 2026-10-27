@@ -1,0 +1,157 @@
+@model MediGuard.Models.ViewModels.MediPlusB2BCatalogViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    ViewData["Title"] = "Medi+ wholesale order";
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
+    var suppliers = Model.Items.Select(i => i.SupplierPharmacyName).Distinct().OrderBy(x => x).ToList();
+}
+
+@section Styles {
+    <style>
+        .b2b-row.is-selected { background-color: rgba(0, 121, 107, 0.08); }
+        .b2b-supplier { font-size: .75rem; }
+    </style>
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1 text-teal"><i class="bi bi-truck me-2"></i>Medi+ wholesale</h3>
+            <p class="text-muted mb-0">
+                Buying for <span class="fw-semibold">@Model.PurchaserPharmacyName</span> — partner stock below is live
+                batch inventory from other Medi+ pharmacies.
+            </p>
+        </div>
+        <a class="btn btn-teal-outline" asp-controller="Dashboard" asp-action="Index">
+            <i class="bi bi-arrow-left me-1"></i>Dashboard
+        </a>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0 pt-4 px-4">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <input id="b2bSearch" class="form-control form-control-sm" placeholder="Search medicine or batch" />
+                        </div>
+                        <div class="col-md-6">
+                            <select id="b2bSupplier" class="form-select form-select-sm">
+                                <option value="">All partner pharmacies</option>
+                                @foreach (var supplier in suppliers)
+                                {
+                                    <option value="@supplier">@supplier</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body px-0 pb-0">
+                    @if (!Model.Items.Any())
+                    {
+                        <div class="text-center py-5">
+                            <i class="bi bi-people display-5 text-muted"></i>
+                            <p class="text-muted mt-3 mb-0 px-4">
+                                No other Medi+ pharmacy currently publishes stock you can buy from.
+                                Ask the platform admin to activate partner branches.
+                            </p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="b2bTable">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Medicine</th>
+                                        <th>Partner</th>
+                                        <th class="text-end">Available</th>
+                                        <th class="text-end">Price</th>
+                                        <th class="text-end">Expiry</th>
+                                        <th class="text-center">Order</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in Model.Items)
+                                    {
+                                        <tr class="b2b-row"
+                                            data-key="@item.BatchId"
+                                            data-medicine="@item.MedicineId"
+                                            data-batch="@item.BatchId"
+                                            data-brand="@item.BrandName"
+                                            data-supplier="@item.SupplierPharmacyId"
+                                            data-supplier-name="@item.SupplierPharmacyName"
+                                            data-price="@item.UnitPrice.ToString("0.00")"
+                                            data-stock="@item.AvailableQuantity">
+                                            <td>
+                                                <div class="fw-semibold">@item.BrandName</div>
+                                                <div class="small text-muted">@item.GenericName · @item.Unit</div>
+                                                <div class="small text-muted">@item.BatchNumber</div>
+                                            </td>
+                                            <td>
+                                                <div class="b2b-supplier fw-semibold">@item.SupplierPharmacyName</div>
+                                                <div class="small text-muted">@item.City</div>
+                                            </td>
+                                            <td class="text-end">@item.AvailableQuantity</td>
+                                            <td class="text-end">৳ @item.UnitPrice.ToString("N2")</td>
+                                            <td class="text-end small">@item.ExpiryDate.ToString("dd MMM yyyy")</td>
+                                            <td class="text-center">
+                                                <div class="input-group input-group-sm justify-content-center" style="max-width: 150px; margin: 0 auto;">
+                                                    <input type="number" min="1" max="@item.AvailableQuantity" step="1" value="10"
+                                                           class="form-control b2b-qty text-center" />
+                                                    <button class="btn btn-teal-solid b2b-add" type="button"><i class="bi bi-plus-lg"></i></button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm sticky-top" style="top: 90px;">
+                <div class="card-header bg-white border-0 pt-4 px-4">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-bag me-2 text-teal"></i>Wholesale basket</h6>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    <div id="b2bSupplierWarning" class="alert alert-warning py-2 small d-none">
+                        One purchase order can only come from a single partner. Clear the basket to change partner.
+                    </div>
+
+                    <div id="b2bCartEmpty" class="text-muted small py-3 text-center">Nothing added yet.</div>
+                    <ul id="b2bCartList" class="list-group list-group-flush small mb-3 d-none"></ul>
+
+                    <div class="d-flex justify-content-between fw-bold border-top pt-2 mb-3">
+                        <span>Total</span>
+                        <span id="b2bTotal">৳ 0.00</span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="b2bAddress">Deliver to (address)</label>
+                        <textarea id="b2bAddress" class="form-control" rows="2" placeholder="@Model.PurchaserPharmacyName — branch address"></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="b2bNotes">Notes for the supplier</label>
+                        <textarea id="b2bNotes" class="form-control" rows="2" placeholder="Optional"></textarea>
+                    </div>
+
+                    <button id="b2bSubmit" class="btn btn-teal-solid w-100" type="button" disabled>
+                        <i class="bi bi-send me-1"></i>Place wholesale order
+                    </button>
+                    <div id="b2bFeedback" class="form-text mt-2 text-muted">Orders are recorded as unpaid until the partner confirms.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';
+    </script>
+    <script src="~/js/mediplus-b2b-order.js" asp-append-version="true"></script>
+}

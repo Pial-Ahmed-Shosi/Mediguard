@@ -1,6 +1,9 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MediGuard.Models;
 using MediGuard.Services;
 
 namespace MediGuard.Controllers
@@ -9,35 +12,36 @@ namespace MediGuard.Controllers
     public class DashboardController : Controller
     {
         private readonly IDashboardService _dashboardService;
+        private readonly UserManager<ApplicationUser> _userManager;
 
-        public DashboardController(IDashboardService dashboardService)
+        public DashboardController(IDashboardService dashboardService, UserManager<ApplicationUser> userManager)
         {
             _dashboardService = dashboardService;
+            _userManager = userManager;
         }
 
         // GET: /Dashboard
         [HttpGet]
         public async Task<IActionResult> Index()
         {
-            // Extract UserId from Claims
-            string? userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (!Guid.TryParse(userIdClaim, out Guid userId))
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
             {
                 return RedirectToAction("Login", "Account");
             }
 
-            // Extract PharmacyId from Claims
-            string? pharmacyIdClaim = User.FindFirst("PharmacyId")?.Value;
-            if (!Guid.TryParse(pharmacyIdClaim, out Guid pharmacyId))
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
             {
-                return RedirectToAction("Login", "Account");
+                return RedirectToAction("Logout", "Account");
             }
 
-            // Extract Role from Claims
-            string role = User.FindFirstValue(ClaimTypes.Role) ?? "Staff";
+            var identityRoles = await _userManager.GetRolesAsync(user);
+            var role = ApplicationRoles.Normalize(user.Role)
+                ?? identityRoles.Select(ApplicationRoles.Normalize).FirstOrDefault(x => x != null)
+                ?? ApplicationRoles.Customer;
 
-            var summaryModel = await _dashboardService.GetDashboardDataAsync(userId, pharmacyId, role);
-
+            var summaryModel = await _dashboardService.GetDashboardDataAsync(userId, user.PharmacyId, role);
             return View(summaryModel);
         }
     }

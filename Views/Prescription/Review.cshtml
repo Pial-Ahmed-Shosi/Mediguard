@@ -4,8 +4,6 @@
     var hasFile = !string.IsNullOrWhiteSpace(Model.FileUrl);
 }
 
-<link rel="stylesheet" href="@Url.Content("~/css/prescription-review.css")" />
-
 <style>
     /* ===== Page ===== */
     .rx-page {
@@ -173,9 +171,31 @@
         background-color: #08130d;
         background-image: none;
     }
+    .rx-page .rx-viewer-stage {
+        position: relative;
+        margin: 0 auto;
+        overflow: visible;
+    }
     .rx-page .rx-document {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform-origin: center center;
         border-radius: .6rem;
         box-shadow: 0 14px 34px rgba(5, 46, 31, .28);
+    }
+    .rx-page .rx-load-error {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        max-width: 26rem;
+        text-align: center;
+        color: var(--g-muted);
+        background: #fff;
+        border: 2px dashed var(--g-line);
+        border-radius: 1rem;
+        padding: 1.5rem;
     }
     .rx-page .rx-empty {
         background: #fff;

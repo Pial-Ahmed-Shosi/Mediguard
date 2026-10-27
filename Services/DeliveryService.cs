@@ -25,11 +25,11 @@ namespace MediGuard.Services
             // Enforce tenant user-id scoping and status filtering
             var query = _context.Deliveries
                 .Include(d => d.Order)
-                    .ThenInclude(o => o.Customer)
+                    .ThenInclude(o => o!.Customer)
                 .Include(d => d.Order)
-                    .ThenInclude(o => o.Pharmacy)
+                    .ThenInclude(o => o!.Pharmacy)
                 .Include(d => d.Order)
-                    .ThenInclude(o => o.OrderItems)
+                    .ThenInclude(o => o!.OrderItems)
                         .ThenInclude(oi => oi.Medicine)
                 .Where(d => d.DeliverymanId == deliverymanId && d.Status == normalizedStatus);
 
@@ -40,7 +40,7 @@ namespace MediGuard.Services
                 Id = d.Id,
                 DeliveryId = d.Id,
                 OrderId = d.OrderId,
-                OrderType = d.Order.IsB2BOrder ? "B2B" : "B2C",
+                OrderType = d.Order!.IsB2BOrder ? "B2B" : "B2C",
                 Status = d.Status,
                 DeliveryType = d.DeliveryType,
                 CreatedAt = d.CreatedAt,
