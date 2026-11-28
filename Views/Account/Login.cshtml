@@ -1,6 +1,6 @@
 @model MediGuard.Models.ViewModels.LoginViewModel
 @{
-    ViewData["Title"] = "Login - MediGuard";
+    ViewData["Title"] = "Login";
 }
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -39,7 +39,7 @@
     }
 
     .auth-shell {
-        max-width: 920px;
+        max-width: 960px;
         width: 100%;
         border-radius: 28px;
         overflow: hidden;
@@ -48,65 +48,111 @@
             0 24px 60px rgba(11, 37, 69, 0.12),
             0 0 0 1px rgba(11, 37, 69, 0.04);
         display: grid;
-        grid-template-columns: 0.92fr 1.08fr;
+        grid-template-columns: 1fr 1fr;
         background: var(--mg-white);
         position: relative;
     }
 
-    /* ---------- Left panel (Blue theme) -------- */
+    /* =====================================================
+       LEFT PANEL — blue, glassmorphism redesign
+       ===================================================== */
     .auth-label {
-        background: linear-gradient(165deg, #0b2545 0%, #1e3a8a 55%, #14306b 100%);
-        color: #f2f5f3;
-        padding: 3rem 2.5rem;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        color: #f2f7ff;
+        padding: 2.25rem 2rem;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        position: relative;
-        overflow: hidden;
+        gap: 1.5rem;
+        background:
+            radial-gradient(120% 80% at 0% 0%, #1d4ed8 0%, transparent 55%),
+            radial-gradient(100% 70% at 100% 100%, #0e7490 0%, transparent 60%),
+            linear-gradient(165deg, #07183a 0%, #0b2a6b 60%, #0a2150 100%);
     }
 
-    .auth-label::before,
-    .auth-label::after {
+    /* fine dotted texture */
+    .auth-label::before {
         content: "";
         position: absolute;
+        inset: 0;
+        z-index: -2;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.10) 1px, transparent 1px);
+        background-size: 22px 22px;
+        mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
+        -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
+    }
+
+    /* glowing orbs — they sit behind the glass so the blur has something to catch */
+    .orb {
+        position: absolute;
+        z-index: -1;
         border-radius: 50%;
-        filter: blur(50px);
-        opacity: 0.28;
+        filter: blur(36px);
+        animation: orbFloat 14s ease-in-out infinite;
         pointer-events: none;
     }
+    .orb.o1 { width: 230px; height: 230px; top: -60px; right: -50px; background: radial-gradient(circle, #38bdf8, transparent 70%); opacity: .75; }
+    .orb.o2 { width: 200px; height: 200px; top: 38%; left: -70px;   background: radial-gradient(circle, #6366f1, transparent 70%); opacity: .6;  animation-delay: -5s; }
+    .orb.o3 { width: 210px; height: 210px; bottom: -60px; right: 10%; background: radial-gradient(circle, #2dd4bf, transparent 70%); opacity: .55; animation-delay: -9s; }
 
-    .auth-label::before {
-        width: 220px;
-        height: 220px;
-        background: #38bdf8;
-        top: -70px;
-        right: -50px;
+    @@keyframes orbFloat {
+        0%, 100% { transform: translate(0, 0) scale(1); }
+        50%      { transform: translate(18px, -22px) scale(1.1); }
     }
 
-    .auth-label::after {
-        width: 160px;
-        height: 160px;
-        background: #60a5fa;
-        bottom: 40px;
-        left: -40px;
+    /* floating glass capsules (pill motif) */
+    .capsule {
+        position: absolute;
+        z-index: -1;
+        width: 132px;
+        height: 48px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background:
+            linear-gradient(90deg, rgba(56, 189, 248, 0.35) 50%, rgba(255, 255, 255, 0.14) 50%);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 12px 30px rgba(0, 0, 0, 0.25);
+        animation: capFloat 9s ease-in-out infinite;
+    }
+    .capsule.c1 { top: 118px; right: -26px; transform: rotate(-28deg); }
+    .capsule.c2 { bottom: 150px; left: -34px; width: 110px; height: 40px; transform: rotate(24deg); animation-delay: -4s; }
+
+    @@keyframes capFloat {
+        0%, 100% { translate: 0 0; }
+        50%      { translate: 0 -12px; }
     }
 
+    /* reusable glass surface */
+    .glass {
+        background: linear-gradient(135deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.05) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        backdrop-filter: blur(18px) saturate(150%);
+        -webkit-backdrop-filter: blur(18px) saturate(150%);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.35),
+            0 10px 30px rgba(3, 12, 36, 0.28);
+    }
+
+    /* ---- brand pill ---- */
     .brand-mark {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 0.7rem;
+        gap: 0.65rem;
+        padding: 0.4rem 1rem 0.4rem 0.4rem;
+        border-radius: 999px;
         font-weight: 600;
         font-size: 0.95rem;
         letter-spacing: 0.02em;
-        position: relative;
-        z-index: 1;
     }
 
     .brand-mark .rx-badge {
-        width: 38px;
-        height: 38px;
-        border-radius: 11px;
-        background: linear-gradient(135deg, #e0f2fe, #bae6fd);
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #ffffff, #bae6fd);
         color: #1e3a8a;
         display: flex;
         align-items: center;
@@ -114,104 +160,125 @@
         font-family: 'Newsreader', serif;
         font-style: italic;
         font-weight: 600;
-        font-size: 1.15rem;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        font-size: 1.1rem;
+        box-shadow: 0 0 0 4px rgba(186, 230, 253, 0.25), 0 4px 12px rgba(0, 0, 0, 0.2);
     }
 
+    /* ---- hero text ---- */
     .auth-label h1 {
         font-family: 'Newsreader', serif;
         font-weight: 500;
-        font-size: 2.45rem;
-        line-height: 1.12;
-        margin: 2.5rem 0 0.9rem;
-        position: relative;
-        z-index: 1;
+        font-size: 2.7rem;
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        margin: 2rem 0 0.8rem;
+    }
+
+    .auth-label h1 em {
+        font-style: italic;
+        background: linear-gradient(90deg, #bae6fd, #5eead4);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
     }
 
     .auth-label p.lede {
-        color: #c5d4ce;
-        font-size: 1rem;
+        color: #c9d8f3;
+        font-size: 0.98rem;
         line-height: 1.6;
-        max-width: 28ch;
-        position: relative;
-        z-index: 1;
+        max-width: 30ch;
+        margin: 0;
     }
 
+    /* ---- feature chips (orders / stock / routes) ---- */
+    .chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.55rem;
+        margin-top: 1.5rem;
+    }
+
+    .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.45rem 0.85rem;
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: #eaf3ff;
+        transition: transform 0.25s ease, background 0.25s ease;
+    }
+    .chip i { color: #7dd3fc; font-size: 0.95rem; }
+    .chip:hover { transform: translateY(-3px); background: rgba(255, 255, 255, 0.24); }
+
+    /* ---- trust note ---- */
     .trust-note {
-        margin-top: 2.25rem;
-        border: 1px solid rgba(242, 245, 243, 0.18);
-        background: rgba(255, 255, 255, 0.06);
-        backdrop-filter: blur(8px);
-        border-radius: 16px;
+        margin-top: 1.5rem;
+        border-radius: 20px;
         padding: 1.1rem 1.2rem;
         display: flex;
-        gap: 0.85rem;
+        gap: 0.9rem;
         align-items: flex-start;
-        position: relative;
-        z-index: 1;
     }
 
-    .trust-note i {
-        color: #7dd3fc;
-        margin-top: 0.15rem;
-        font-size: 1.15rem;
+    .trust-note .shield {
+        flex: none;
+        width: 42px;
+        height: 42px;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        color: #bae6fd;
+        font-size: 1.2rem;
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.35), rgba(56, 189, 248, 0.08));
+        border: 1px solid rgba(186, 230, 253, 0.35);
+        box-shadow: 0 0 22px rgba(56, 189, 248, 0.35);
     }
 
     .trust-note p {
         margin: 0;
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         line-height: 1.55;
-        color: #e8f0ec;
+        color: #e8f1ff;
     }
 
+    /* ---- footer glass bar ---- */
     .label-footer {
-        margin-top: 2.5rem;
-        position: relative;
-        z-index: 1;
+        border-radius: 20px;
+        padding: 1rem 1.2rem;
     }
 
     .barcode {
-        height: 22px;
-        margin-bottom: 1.15rem;
+        height: 20px;
+        margin-bottom: 0.9rem;
         background: repeating-linear-gradient(
             90deg,
-            rgba(242, 245, 243, 0.5) 0px,
-            rgba(242, 245, 243, 0.5) 2px,
-            transparent 2px,
-            transparent 4px,
-            rgba(242, 245, 243, 0.5) 4px,
-            rgba(242, 245, 243, 0.5) 5px,
-            transparent 5px,
-            transparent 9px,
-            rgba(242, 245, 243, 0.5) 9px,
-            rgba(242, 245, 243, 0.5) 12px,
-            transparent 12px,
-            transparent 14px
+            rgba(255, 255, 255, 0.65) 0px, rgba(255, 255, 255, 0.65) 2px,
+            transparent 2px, transparent 4px,
+            rgba(255, 255, 255, 0.65) 4px, rgba(255, 255, 255, 0.65) 5px,
+            transparent 5px, transparent 9px,
+            rgba(255, 255, 255, 0.65) 9px, rgba(255, 255, 255, 0.65) 12px,
+            transparent 12px, transparent 14px
         );
-        opacity: 0.45;
+        opacity: 0.5;
         border-radius: 2px;
     }
 
-    .label-footer p {
-        font-size: 0.92rem;
-        color: #c5d4ce;
-        margin: 0;
-    }
+    .label-footer p { font-size: 0.9rem; color: #c9d8f3; margin: 0; }
 
     .label-footer a {
-        color: #e0f2fe;
+        color: #fff;
         font-weight: 600;
         text-decoration: none;
-        border-bottom: 1.5px solid rgba(56, 189, 248, 0.5);
-        transition: border-color 0.2s ease, color 0.2s ease;
+        border-bottom: 1.5px solid rgba(125, 211, 252, 0.7);
+        transition: color 0.2s ease, border-color 0.2s ease;
     }
+    .label-footer a:hover { color: #7dd3fc; border-bottom-color: #7dd3fc; }
 
-    .label-footer a:hover {
-        color: #38bdf8;
-        border-bottom-color: #38bdf8;
-    }
-
-    /* ---------- Right panel ---------- */
+    /* =====================================================
+       RIGHT PANEL
+       ===================================================== */
     .auth-form-panel {
         padding: 3.25rem 2.75rem;
         display: flex;
@@ -254,13 +321,20 @@
         box-shadow: 0 0 0 4px var(--mg-teal-glow);
     }
 
-    .form-floating > label {
-        color: var(--mg-muted);
-        padding-left: 1rem;
+    .form-floating > label { color: var(--mg-muted); padding-left: 1rem; }
+
+    /* Fix input-group & password toggle button */
+    .input-group {
+        position: relative;
     }
 
-    .input-group .form-control {
-        border-radius: 12px 0 0 12px;
+    .input-group .form-floating {
+        flex: 1 1 auto;
+    }
+
+    .input-group .form-floating > .form-control {
+        border-top-right-radius: 0;
+        border-bottom-right-radius: 0;
     }
 
     .input-group .toggle-password {
@@ -269,8 +343,13 @@
         border-radius: 0 12px 12px 0;
         color: var(--mg-muted);
         background: #fafaf8;
-        padding: 0 1rem;
-        transition: color 0.2s ease, background 0.2s ease;
+        padding: 0 1.2rem;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 5;
+        transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
     }
 
     .input-group .toggle-password:hover {
@@ -278,10 +357,11 @@
         background: var(--mg-mint);
     }
 
-    #emailDomainFeedback {
-        color: var(--mg-clay);
-        font-size: 0.82rem;
+    .input-group:focus-within .toggle-password {
+        border-color: var(--mg-teal);
     }
+
+    #emailDomainFeedback { color: var(--mg-clay); font-size: 0.82rem; }
 
     .form-check-input {
         width: 1.15em;
@@ -290,16 +370,9 @@
         border-radius: 5px;
     }
 
-    .form-check-input:checked {
-        background-color: var(--mg-teal);
-        border-color: var(--mg-teal);
-    }
+    .form-check-input:checked { background-color: var(--mg-teal); border-color: var(--mg-teal); }
 
-    .form-check-label {
-        font-size: 0.9rem;
-        color: var(--mg-muted);
-        margin-left: 0.25rem;
-    }
+    .form-check-label { font-size: 0.9rem; color: var(--mg-muted); margin-left: 0.25rem; }
 
     .forgot-link {
         font-size: 0.9rem;
@@ -309,11 +382,7 @@
         transition: color 0.2s ease;
     }
 
-    .forgot-link:hover {
-        color: var(--mg-teal);
-        text-decoration: underline;
-        text-underline-offset: 3px;
-    }
+    .forgot-link:hover { color: var(--mg-teal); text-decoration: underline; text-underline-offset: 3px; }
 
     .btn-login {
         background: linear-gradient(135deg, var(--mg-teal) 0%, var(--mg-teal-deep) 100%);
@@ -336,16 +405,9 @@
         color: #fff;
     }
 
-    .btn-login:active {
-        transform: translateY(0);
-    }
+    .btn-login:active { transform: translateY(0); }
 
-    .signup-note {
-        text-align: center;
-        font-size: 0.92rem;
-        color: var(--mg-muted);
-        margin-top: 0.25rem;
-    }
+    .signup-note { text-align: center; font-size: 0.92rem; color: var(--mg-muted); margin-top: 0.25rem; }
 
     .signup-note a {
         color: var(--mg-teal-deep);
@@ -355,10 +417,7 @@
         transition: border-color 0.2s ease, color 0.2s ease;
     }
 
-    .signup-note a:hover {
-        color: var(--mg-teal);
-        border-bottom-color: var(--mg-teal);
-    }
+    .signup-note a:hover { color: var(--mg-teal); border-bottom-color: var(--mg-teal); }
 
     .form-divider {
         height: 1px;
@@ -367,61 +426,60 @@
     }
 
     @@media (prefers-reduced-motion: reduce) {
-        .btn-login {
-            transition: none;
-        }
+        .btn-login { transition: none; }
+        .orb, .capsule { animation: none; }
+        .chip { transition: none; }
     }
 
     @@media (max-width: 800px) {
-        .auth-shell {
-            grid-template-columns: 1fr;
-            border-radius: 20px;
-        }
-
-        .auth-label {
-            padding: 2.25rem 1.75rem;
-            min-height: auto;
-        }
-
-        .auth-label h1 {
-            font-size: 2rem;
-            margin-top: 1.75rem;
-        }
-
-        .auth-form-panel {
-            padding: 2.25rem 1.75rem;
-        }
-
-        .auth-label::before,
-        .auth-label::after {
-            opacity: 0.18;
-        }
+        .auth-shell { grid-template-columns: 1fr; border-radius: 20px; }
+        .auth-label { padding: 1.75rem 1.25rem; }
+        .auth-label h1 { font-size: 2.1rem; margin-top: 1.5rem; }
+        .label-footer { display: none; }
+        .capsule { opacity: 0.6; }
+        .auth-form-panel { padding: 2.25rem 1.75rem; }
     }
 </style>
 
 <div class="auth-wrapper">
     <div class="auth-shell">
+
+        <!-- ============ BLUE GLASS PANEL ============ -->
         <div class="auth-label">
+            <span class="orb o1"></span>
+            <span class="orb o2"></span>
+            <span class="orb o3"></span>
+            <span class="capsule c1"></span>
+            <span class="capsule c2"></span>
+
             <div>
-                <div class="brand-mark">
+                <div class="brand-mark glass">
                     <span class="rx-badge">℞</span>
                     <span>MediGuard</span>
                 </div>
-                <h1>Welcome back</h1>
+
+                <h1>Welcome <em>back</em></h1>
                 <p class="lede">Sign in to pick up where you left off — orders, stock, and routes, all in one place.</p>
 
-                <div class="trust-note">
-                    <i class="bi bi-shield-check"></i>
+                <div class="chip-row">
+                    <span class="chip glass"><i class="bi bi-bag-check"></i> Orders</span>
+                    <span class="chip glass"><i class="bi bi-box-seam"></i> Stock</span>
+                    <span class="chip glass"><i class="bi bi-geo-alt"></i> Routes</span>
+                </div>
+
+                <div class="trust-note glass">
+                    <span class="shield"><i class="bi bi-shield-check"></i></span>
                     <p>Every login is checked against your account's role, so you only ever see what's yours to manage.</p>
                 </div>
             </div>
 
-            <div class="label-footer">
+            <div class="label-footer glass">
                 <div class="barcode"></div>
                 <p>New to MediGuard? <a asp-controller="Account" asp-action="Register">Create an account</a></p>
             </div>
         </div>
 
+        <!-- ============ FORM PANEL ============ -->
         <div class="auth-form-panel">
             <div class="kicker">Sign in</div>
             <h2>Access your workspace</h2>
@@ -429,20 +487,23 @@
             <form id="authForm" asp-action="Login" method="post">
                 @Html.AntiForgeryToken()
 
-
+                <!-- Without this block a failed sign-in reloads the page in silence, which reads
+                     as "the login is broken" rather than "wrong password". -->
+                <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small mb-3"></div>
 
                 <div class="form-floating mb-3">
                     <input asp-for="Email" class="form-control" placeholder="name@example.com" required />
                     <label asp-for="Email"></label>
-                    <div id="emailDomainFeedback" class="invalid-feedback fw-bold"></div>
+                    <span asp-validation-for="Email" id="emailDomainFeedback" class="d-block"></span>
                 </div>
 
                 <div class="input-group mb-4">
                     <div class="form-floating flex-grow-1">
-                        <input asp-for="Password" class="form-control border-end-0" placeholder="Password" id="loginPassword" required />
+                        <input asp-for="Password" class="form-control" placeholder="Password" id="loginPassword" required />
                         <label asp-for="Password"></label>
+                        <span asp-validation-for="Password" class="invalid-feedback d-block"></span>
                     </div>
-                    <button type="button" class="input-group-text toggle-password" data-target="loginPassword">
+                    <button type="button" class="input-group-text toggle-password" data-target="loginPassword" aria-label="Toggle password visibility">
                         <i class="bi bi-eye"></i>
                     </button>
                 </div>
@@ -469,4 +530,28 @@
 
 @section Scripts {
     <script src="~/js/auth-validation.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const toggleBtn = document.querySelector(".toggle-password");
+            if (toggleBtn) {
+                toggleBtn.addEventListener("click", function () {
+                    const targetId = this.getAttribute("data-target");
+                    const input = document.getElementById(targetId);
+                    const icon = this.querySelector("i");
+
+                    if (input) {
+                        if (input.type === "password") {
+                            input.type = "text";
+                            icon.classList.remove("bi-eye");
+                            icon.classList.add("bi-eye-slash");
+                        } else {
+                            input.type = "password";
+                            icon.classList.remove("bi-eye-slash");
+                            icon.classList.add("bi-eye");
+                        }
+                    }
+                });
+            }
+        });
+    </script>
 }

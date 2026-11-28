@@ -20,40 +20,103 @@ namespace MediGuard.Services
         private const int DefaultLowStockThreshold = 10;
 
         private readonly IServiceScopeFactory _serviceScopeFactory;
+        private readonly IHostApplicationLifetime _applicationLifetime;
         private readonly ILogger<ExpiryScannerHostedService> _logger;
         private readonly TimeSpan _checkInterval = TimeSpan.FromHours(24);
 
         public ExpiryScannerHostedService(
             IServiceScopeFactory serviceScopeFactory,
+            IHostApplicationLifetime applicationLifetime,
             ILogger<ExpiryScannerHostedService> logger)
         {
             _serviceScopeFactory = serviceScopeFactory;
+            _applicationLifetime = applicationLifetime;
             _logger = logger;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            _logger.LogInformation("Expiry scanner hosted service started.");
+            // Hosted services start before Kestrel binds its ports. Waiting for "application started"
+            // keeps the first sweep from racing a start-up failure (for example a port that is already
+            // in use) and then resolving services from a container that is already being disposed.
+            if (!await WaitForApplicationStartedAsync(stoppingToken))
+            {
+                return;
+            }
+
+            TryLog(() => _logger.LogInformation("Expiry scanner hosted service started."));
 
             while (!stoppingToken.IsCancellationRequested)
             {
-                try
-                {
-                    await ScanAndProcessExpiriesAsync(stoppingToken);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Batch expiry scanner raised an error during its sweep.");
-                }
+                await SweepAsync(stoppingToken);
 
                 try
                 {
                     await Task.Delay(_checkInterval, stoppingToken);
                 }
-                catch (TaskCanceledException)
+                catch (OperationCanceledException)
                 {
                     return;
                 }
+            }
+        }
+
+        private async Task<bool> WaitForApplicationStartedAsync(CancellationToken stoppingToken)
+        {
+            if (_applicationLifetime.ApplicationStarted.IsCancellationRequested)
+            {
+                return true;
+            }
+
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            using var startedRegistration = _applicationLifetime.ApplicationStarted.Register(
+                static state => ((TaskCompletionSource)state!).TrySetResult(), started);
+            using var stoppingRegistration = stoppingToken.Register(
+                static state => ((TaskCompletionSource)state!).TrySetCanceled(), started);
+
+            try
+            {
+                await started.Task.ConfigureAwait(false);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        private async Task SweepAsync(CancellationToken stoppingToken)
+        {
+            try
+            {
+                await ScanAndProcessExpiriesAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // The host is shutting down mid-sweep; there is nothing to report.
+            }
+            catch (ObjectDisposedException) when (stoppingToken.IsCancellationRequested)
+            {
+                // The service provider was disposed while the sweep was still running.
+            }
+            catch (Exception ex)
+            {
+                // A logging provider can throw while the host is tearing down. If that escaped, the
+                // reporting path would itself become an unhandled BackgroundService failure.
+                TryLog(() => _logger.LogError(ex, "Batch expiry scanner raised an error during its sweep."));
+            }
+        }
+
+        private void TryLog(Action writeLog)
+        {
+            try
+            {
+                writeLog();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Logging infrastructure is already torn down; there is nowhere left to report to.
             }
         }
 

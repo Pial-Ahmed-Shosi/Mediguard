@@ -31,5 +31,11 @@ namespace MediGuard.Models.ViewModels
         public bool IsBranchScoped { get; set; }
 
         public IReadOnlyList<DashboardKpi> Kpis { get; set; } = Array.Empty<DashboardKpi>();
+
+        /// <summary>
+        /// Rider workspace payload. Only populated for the Deliveryman role, which renders the
+        /// dedicated dispatch board instead of the generic quick-action grid.
+        /// </summary>
+        public RiderDashboardViewModel? Rider { get; set; }
     }
 }

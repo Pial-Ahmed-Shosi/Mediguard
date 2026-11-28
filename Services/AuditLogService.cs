@@ -72,12 +72,14 @@ namespace MediGuard.Services
         }
 
         public async Task<List<AuditLog>> GetAuditLogsAsync(
-            Guid pharmacyId,
+            Guid? pharmacyId,
             DateTime? startDate = null,
             DateTime? endDate = null,
             string? userId = null,
             string? actionType = null)
         {
+            // Guid.Empty came from a caller that has no tenant at all, which is not the
+            // same thing as asking for every tenant.
             if (pharmacyId == Guid.Empty)
             {
                 return new List<AuditLog>();
@@ -90,8 +92,16 @@ namespace MediGuard.Services
 
                 var query = dbContext.AuditLogs
                     .Include(a => a.User)
+                    .Include(a => a.Pharmacy)
                     .AsNoTracking()
-                    .Where(a => a.PharmacyId == pharmacyId);
+                    .AsQueryable();
+
+                // A platform administrator reviews the whole installation, so no tenant filter.
+                if (pharmacyId.HasValue)
+                {
+                    var tenantId = pharmacyId.Value;
+                    query = query.Where(a => a.PharmacyId == tenantId);
+                }
 
                 if (startDate.HasValue)
                 {

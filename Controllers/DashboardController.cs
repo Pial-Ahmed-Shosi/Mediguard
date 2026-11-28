@@ -12,11 +12,16 @@ namespace MediGuard.Controllers
     public class DashboardController : Controller
     {
         private readonly IDashboardService _dashboardService;
+        private readonly IDeliveryService _deliveryService;
         private readonly UserManager<ApplicationUser> _userManager;
 
-        public DashboardController(IDashboardService dashboardService, UserManager<ApplicationUser> userManager)
+        public DashboardController(
+            IDashboardService dashboardService,
+            IDeliveryService deliveryService,
+            UserManager<ApplicationUser> userManager)
         {
             _dashboardService = dashboardService;
+            _deliveryService = deliveryService;
             _userManager = userManager;
         }
 
@@ -42,6 +47,13 @@ namespace MediGuard.Controllers
                 ?? ApplicationRoles.Customer;
 
             var summaryModel = await _dashboardService.GetDashboardDataAsync(userId, user.PharmacyId, role);
+
+            // Riders get the dispatch board rather than the generic quick-action grid.
+            if (ApplicationRoles.Is(role, ApplicationRoles.Deliveryman))
+            {
+                summaryModel.Rider = await _deliveryService.GetRiderDashboardAsync(userId);
+            }
+
             return View(summaryModel);
         }
     }

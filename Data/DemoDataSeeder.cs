@@ -41,6 +41,7 @@ namespace MediGuard.Data
             await EnsureStorefrontAsync(context, pharmacy.Id, categories, medicines);
             await EnsureOrderFlowAsync(context, pharmacy.Id, users, medicines);
             await EnsurePrescriptionQueueAsync(context, pharmacy.Id, users, medicines);
+            await EnsureRiderDispatchesAsync(context, pharmacy.Id, users);
 
             await context.SaveChangesAsync();
             logger.LogInformation("Demo data ready. Sign in with any role account, password {Password}.", DemoPassword);
@@ -339,6 +340,59 @@ namespace MediGuard.Data
                     IsActive = true
                 });
             }
+        }
+
+        /// <summary>
+        /// An order can be handed to a rider (Order.DeliverymanId) without a matching row in the
+        /// deliveries table, which makes it invisible on the rider portal. Backfill the missing
+        /// dispatch so the rider queue always matches the assignment on the order.
+        /// </summary>
+        private static async Task EnsureRiderDispatchesAsync(
+            ApplicationDbContext context,
+            Guid pharmacyId,
+            Dictionary<string, ApplicationUser> users)
+        {
+            if (!users.TryGetValue("rider@citypharmacy.app", out var rider))
+            {
+                return;
+            }
+
+            var openOrderStates = OrderStatuses.OpenStates.ToArray();
+
+            var assignedOrders = await context.Orders
+                .Where(o => o.PharmacyId == pharmacyId
+                            && (o.DeliverymanId == rider.Id || o.AssignedDeliverymanId == rider.Id)
+                            && (o.OrderStatus == null || openOrderStates.Contains(o.OrderStatus))
+                            && !context.Deliveries.Any(d => d.OrderId == o.Id))
+                .ToListAsync();
+
+            if (assignedOrders.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var order in assignedOrders)
+            {
+                var status = OrderDeliveryStatuses.Normalize(order.DeliveryStatus) switch
+                {
+                    OrderDeliveryStatuses.InTransit => DeliveryStatuses.InTransit,
+                    OrderDeliveryStatuses.PickedUp => DeliveryStatuses.PickedUp,
+                    _ => DeliveryStatuses.Assigned
+                };
+
+                context.Deliveries.Add(new Delivery
+                {
+                    PharmacyId = pharmacyId,
+                    OrderId = order.Id,
+                    DeliverymanId = rider.Id,
+                    DeliveryType = order.IsB2BOrder ? "B2B" : "B2C",
+                    Status = status,
+                    DeliveryAddress = order.ShippingAddress,
+                    AssignedAt = order.UpdatedAt ?? order.CreatedAt
+                });
+            }
+
+            await context.SaveChangesAsync();
         }
 
         private static async Task EnsureOrderFlowAsync(

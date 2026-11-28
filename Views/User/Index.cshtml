@@ -197,6 +197,10 @@
                 <input type="email" id="staffEmail" name="Email" class="form-control mg-field" placeholder="name@pharmacy.com" required />
             </div>
             <div class="mb-3">
+                <label class="mg-label" for="staffPassword">Password</label>
+                <input type="password" id="staffPassword" name="Password" class="form-control mg-field" placeholder="Min. 6 characters, at least one number" required autocomplete="new-password" />
+            </div>
+            <div class="mb-3">
                 <label class="mg-label" for="staffRole">Role</label>
                 <select id="staffRole" name="Role" class="form-select mg-field">
                     <option value="Pharmacist">Pharmacist</option>
@@ -209,9 +213,6 @@
                 <input type="tel" id="staffPhone" name="Phone" class="form-control mg-field" placeholder="+880 1XXX-XXXXXX" />
             </div>
             <div id="staffFormFeedback" class="alert d-none py-2 small" role="alert"></div>
-            <div id="staffTempPassword" class="alert alert-success d-none py-2 small">
-                Temporary password: <code id="staffTempPasswordValue" class="fw-bold"></code>
-            </div>
             <button type="submit" class="btn btn-mg w-100" id="btnSaveStaff">
                 <i class="bi bi-check2-circle me-2"></i>Save employee
             </button>
@@ -224,5 +225,5 @@
 
 @section Scripts {
     <script>window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';</script>
-    <script src="~/js/user-management.js"></script>
+    <script src="~/js/user-management.js" asp-append-version="true"></script>
 }

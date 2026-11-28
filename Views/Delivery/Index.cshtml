@@ -1,0 +1,167 @@
+@model MediGuard.Controllers.DeliveryBoardViewModel
+@using MediGuard.Models.ViewModels
+@{
+    ViewData["Title"] = "Open Deliveries";
+}
+
+<style>
+    .delivery-page .delivery-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .delivery-page .table > :not(caption) > * > * {
+        vertical-align: middle;
+    }
+
+    .delivery-page .d-select {
+        min-width: 11rem;
+    }
+</style>
+
+<div class="container-xxl py-4 delivery-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h1 class="h3 mb-1"><i class="bi bi-truck me-2 text-teal"></i>Open deliveries</h1>
+            <div class="text-muted small">Parcels dispatched to riders for online orders. Riders update the steps from their own portal - POS walk-in sales never appear here.</div>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-teal-outline btn-sm" href="/Order/Queue?status=IN_TRANSIT"><i class="bi bi-list-task me-1"></i>Order queue</a>
+            <a class="btn btn-sm btn-light border" href="/Dashboard"><i class="bi bi-arrow-left me-1"></i>Dashboard</a>
+        </div>
+    </div>
+
+    <div id="queueBanner" class="alert d-none" role="status"></div>
+
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="delivery-card text-center py-5">
+            <i class="bi bi-truck fs-1 text-muted"></i>
+            <h2 class="h5 mt-3">No open deliveries</h2>
+            <p class="text-muted small mb-0">Assign a deliveryman from the <a href="/Order/Queue">order queue</a> and the parcel shows up here.</p>
+        </div>
+    }
+    else
+    {
+        <div class="delivery-card">
+            <div class="table-responsive">
+                <table class="table table-hover mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Order</th>
+                            <th>Recipient</th>
+                            <th>Address</th>
+                            <th>Amount</th>
+                            <th>Delivery status</th>
+                            <th>Rider</th>
+                            <th class="text-end">Reassign</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Rows)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">#@row.OrderNumber</div>
+                                    <div class="text-muted small"><i class="bi bi-clock me-1"></i>@row.PlacedText</div>
+                                </td>
+                                <td>
+                                    <div>@row.CustomerName</div>
+                                    @if (!string.IsNullOrWhiteSpace(row.CustomerPhone))
+                                    {
+                                        <a class="small text-teal" href="tel:@row.CustomerPhone"><i class="bi bi-telephone me-1"></i>@row.CustomerPhone</a>
+                                    }
+                                </td>
+                                <td class="small" style="max-width: 16rem;">
+                                    <div class="text-truncate" title="@row.Address">@row.Address</div>
+                                </td>
+                                <td>
+                                    <div class="fw-bold">@OrderPresentation.Money(row.TotalAmount)</div>
+                                    @if (row.IsPaid)
+                                    {
+                                        <span class="badge text-bg-success">Paid</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-warning">Collect @OrderPresentation.PaymentLabel(row.PaymentMethod)</span>
+                                    }
+                                </td>
+                                <td><span class="badge @row.StatusBadge">@row.Status</span></td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(row.RiderName))
+                                    {
+                                        <i class="bi bi-person-vcard me-1"></i>@row.RiderName
+                                    }
+                                    else
+                                    {
+                                        <span class="small text-muted">Unassigned</span>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    @if (Model.Riders.Count > 0 && row.OrderId != Guid.Empty)
+                                    {
+                                        <div class="d-flex gap-1 justify-content-end">
+                                            <select class="form-select form-select-sm d-select d-rider" data-order="@row.OrderId">
+                                                <option value="">Reassign...</option>
+                                                @foreach (var rider in Model.Riders)
+                                                {
+                                                    <option value="@rider.Id" selected="@(row.AssignedDeliverymanId == rider.Id)">@rider.FullName</option>
+                                                }
+                                            </select>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary d-assign-btn">Assign</button>
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        (function () {
+            const token = window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN || '';
+            const banner = document.getElementById('queueBanner');
+
+            function showBanner(kind, text) {
+                banner.className = 'alert alert-' + kind;
+                banner.textContent = text;
+            }
+
+            document.querySelectorAll('.d-assign-btn').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const select = btn.parentElement.querySelector('.d-rider');
+                    if (!select || !select.value) {
+                        showBanner('warning', 'Pick a deliveryman first.');
+                        return;
+                    }
+                    btn.disabled = true;
+                    try {
+                        const res = await fetch('/Delivery/Assign', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token },
+                            body: JSON.stringify({ orderId: select.dataset.order, deliverymanId: select.value })
+                        });
+                        let data = {};
+                        try { data = await res.json(); } catch (e) { /* redirect or html error */ }
+                        if (res.ok && data.success) {
+                            showBanner('success', data.message || 'Assigned.');
+                            setTimeout(() => window.location.reload(), 700);
+                            return;
+                        }
+                        showBanner('warning', data.message || 'That assignment could not be saved.');
+                    } catch (e) {
+                        showBanner('danger', 'Network error - please try again.');
+                    }
+                    btn.disabled = false;
+                });
+            });
+        })();
+    </script>
+}

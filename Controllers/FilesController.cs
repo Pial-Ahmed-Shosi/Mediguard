@@ -9,7 +9,9 @@ namespace MediGuard.Controllers
 {
     /// <summary>
     /// Streams profile pictures saved by <see cref="LocalProfilePhotoStore"/>. They live under
-    /// App_Data/uploads, outside wwwroot, so this is the only way to reach them.
+    /// App_Data/uploads, outside wwwroot, so this is the only way to reach them. Medicine photos
+    /// saved by <see cref="LocalMedicineImageStore"/> are served the same way, but anonymously
+    /// so storefront visitors can see product images without signing in.
     /// </summary>
     [Authorize]
     public class FilesController : Controller
@@ -38,6 +40,27 @@ namespace MediGuard.Controllers
             };
 
             Response.Headers["Cache-Control"] = "private, max-age=86400";
+            return PhysicalFile(fullPath, contentType);
+        }
+
+        [AllowAnonymous]
+        [HttpGet("Files/medicines/{fileName}")]
+        public IActionResult MedicineImage(string fileName)
+        {
+            var fullPath = LocalUploadRoot.TryResolve(_uploadRoot, $"medicines/{fileName}");
+            if (fullPath == null || !System.IO.File.Exists(fullPath))
+            {
+                return NotFound();
+            }
+
+            var contentType = Path.GetExtension(fullPath).ToLowerInvariant() switch
+            {
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                _ => "application/octet-stream",
+            };
+
+            Response.Headers["Cache-Control"] = "public, max-age=86400";
             return PhysicalFile(fullPath, contentType);
         }
     }

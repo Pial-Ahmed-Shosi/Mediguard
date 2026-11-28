@@ -14,6 +14,7 @@ namespace MediGuard.Services
     {
         public const long MaxPrescriptionSizeBytes = 5 * 1024 * 1024;
         public const long MaxAvatarSizeBytes = 2 * 1024 * 1024;
+        public const long MaxMedicineImageSizeBytes = 2 * 1024 * 1024;
 
         public static readonly Dictionary<string, string> AllowedDocumentMimeTypes = new(StringComparer.OrdinalIgnoreCase)
         {

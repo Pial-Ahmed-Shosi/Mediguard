@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", function () {
         const pharmacyDomain = domainInput.value.trim().replace(/^@/, "").toLowerCase();
         const emailDomain = emailInput.value.trim().split("@")[1]?.toLowerCase();
         const domainMatches = pharmacyDomain.length > 0 && emailDomain === pharmacyDomain;
-        const strongPassword = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\da-zA-Z]).{8,}$/.test(passwordInput.value);
+        const strongPassword = /^(?=.*\d).{6,}$/.test(passwordInput.value);
 
         if (!domainMatches) {
             domainError.textContent = "Manager email domain must match the pharmacy domain.";
@@ -23,7 +23,7 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (!strongPassword) {
-            passwordError.textContent = "Password must be at least 8 characters and include a symbol, number, uppercase and lowercase letter.";
+            passwordError.textContent = "Password must be at least 6 characters and include at least one number.";
             passwordError.style.display = "block";
         }
 

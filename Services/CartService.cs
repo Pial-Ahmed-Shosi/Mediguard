@@ -33,6 +33,8 @@ namespace MediGuard.Services
                     .ThenInclude(p => p!.Pharmacy)
                 .Include(c => c.Product)
                     .ThenInclude(p => p!.Category)
+                .Include(c => c.Product)
+                    .ThenInclude(p => p!.Medicine)
                 .Where(c => c.UserId == userId)
                 .OrderBy(c => c.CreatedAt)
                 .ToListAsync();
@@ -59,7 +61,7 @@ namespace MediGuard.Services
                     MedicineName = product.BrandName,
                     GenericName = product.GenericName,
                     CategoryName = product.Category?.Name,
-                    ImageUrl = product.ImageUrl,
+                    ImageUrl = product.ImageUrl ?? product.Medicine?.ImageUrl,
                     PharmacyName = product.Pharmacy?.Name,
                     UnitPrice = product.UnitPrice,
                     Quantity = row.Quantity,

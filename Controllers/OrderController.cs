@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using MediGuard.Data;
+using MediGuard.Extensions;
 using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
@@ -356,6 +357,279 @@ namespace MediGuard.Controllers
 
             TempData["OrderNotice"] = $"Order {order.OrderNumber} is cancelled and the reserved stock is back on the shelf.";
             return RedirectToAction(nameof(Index), new { filter = "cancelled" });
+        }
+
+        // ================================================================
+        // Manager fulfillment board (online B2C orders only, never POS)
+        // ================================================================
+
+        // GET: /Order/Queue?status=OPEN|PENDING|PREPARING|READY_FOR_PICKUP|IN_TRANSIT|COMPLETED|CANCELLED|ALL
+        [HttpGet]
+        [Authorize(Roles = "Pharmacy Manager,Manager")]
+        public async Task<IActionResult> Queue(string? status)
+        {
+            var pharmacyId = this.ResolvePharmacyId();
+            if (pharmacyId == Guid.Empty)
+            {
+                TempData["OrderError"] = "No pharmacy branch is linked to your account.";
+                return RedirectToAction("Index", "Dashboard");
+            }
+
+            var tab = OrderQueueTabs.Normalize(status);
+
+            // Online orders of this branch: POS walk-in sales and Medi+ B2B are excluded.
+            var baseQuery = _context.Orders
+                .AsNoTracking()
+                .Where(o => o.PharmacyId == pharmacyId
+                         && o.OrderType != "POS"
+                         && o.OrderType != "B2B_MEDI_PLUS"
+                         && !o.IsB2BOrder);
+
+            var rawStatuses = await baseQuery
+                .Select(o => new { o.Id, Raw = o.OrderStatus != null ? o.OrderStatus : o.Status })
+                .ToListAsync();
+
+            var canonicalById = rawStatuses
+                .ToDictionary(r => r.Id, r => OrderStatuses.Normalize(r.Raw));
+
+            var counts = new Dictionary<string, int>();
+            foreach (var (key, _) in OrderQueueTabs.Definitions)
+            {
+                var bucket = OrderQueueTabs.StoredStatusesFor(key);
+                counts[key] = bucket.Count == 0
+                    ? canonicalById.Count
+                    : canonicalById.Values.Count(v => bucket.Contains(v, StringComparer.OrdinalIgnoreCase));
+            }
+
+            var tabBucket = OrderQueueTabs.StoredStatusesFor(tab);
+            var orderedIds = canonicalById
+                .Where(kv => tabBucket.Count == 0 || tabBucket.Contains(kv.Value, StringComparer.OrdinalIgnoreCase))
+                .Select(kv => kv.Key)
+                .ToList();
+
+            var orders = await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.OrderItems).ThenInclude(i => i.Medicine)
+                .Include(o => o.Customer)
+                .Include(o => o.User)
+                .Include(o => o.AssignedDeliveryman)
+                .Include(o => o.Deliveryman)
+                .Where(o => orderedIds.Contains(o.Id))
+                .OrderByDescending(o => o.CreatedAt)
+                .Take(100)
+                .ToListAsync();
+
+            // Latest prescription attached to any of the shown orders.
+            var shownIds = orders.Select(o => o.Id).ToList();
+            var prescriptions = await _context.Prescriptions
+                .AsNoTracking()
+                .Where(p => shownIds.Contains(p.OrderId))
+                .ToListAsync();
+            var latestScript = prescriptions
+                .GroupBy(p => p.OrderId)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.CreatedAt).First());
+
+            var riderSpellings = ApplicationRoles.SpellingsOf(ApplicationRoles.Deliveryman);
+            var riders = await _context.Users
+                .AsNoTracking()
+                .Where(u => u.PharmacyId == pharmacyId && u.IsActive && riderSpellings.Contains(u.Role))
+                .OrderBy(u => u.FullName)
+                .Select(u => new QueueRiderOption { Id = u.Id, FullName = u.FullName })
+                .ToListAsync();
+
+            var supabaseUrl = _configuration["Supabase:Url"];
+            var supabaseBucket = _configuration["Supabase:BucketName"];
+
+            var model = new OrderQueueViewModel
+            {
+                Status = tab,
+                Counts = counts,
+                Riders = riders,
+                Orders = orders.Select(o =>
+                {
+                    var canonical = OrderStatuses.Normalize(o.OrderStatus ?? o.Status);
+                    var delivery = OrderDeliveryStatuses.Normalize(o.DeliveryStatus);
+                    var isHome = delivery != OrderDeliveryStatuses.NotRequired;
+                    var hasRider = !string.IsNullOrWhiteSpace(o.AssignedDeliverymanId) || !string.IsNullOrWhiteSpace(o.DeliverymanId);
+                    latestScript.TryGetValue(o.Id, out var script);
+
+                    return new OrderQueueRowViewModel
+                    {
+                        OrderId = o.Id,
+                        OrderNumber = o.OrderNumber,
+                        PlacedAtUtc = o.CreatedAt,
+                        CustomerName = o.Customer?.FullName ?? o.User?.FullName ?? "Customer",
+                        CustomerPhone = o.Customer?.PhoneNumber ?? o.User?.PhoneNumber,
+                        ItemsSummary = BuildItemsSummary(o),
+                        UnitCount = o.OrderItems.Sum(i => i.Quantity),
+                        TotalAmount = o.TotalAmount,
+                        PaymentStatus = o.PaymentStatus,
+                        PaymentMethod = o.PaymentMethod,
+                        Status = canonical,
+                        DeliveryStatus = delivery,
+                        IsHomeDelivery = isHome,
+                        ShippingAddress = o.ShippingAddress,
+                        RequiresPrescription = o.OrderItems.Any(i => i.Medicine?.RequiresPrescription == true),
+                        PrescriptionStatus = script?.Status,
+                        PrescriptionFileUrl = script == null
+                            ? null
+                            : PrescriptionDocumentLink.Resolve(script.FilePath, script.Id, supabaseUrl, supabaseBucket),
+                        AssignedDeliverymanId = o.AssignedDeliverymanId ?? o.DeliverymanId,
+                        RiderName = o.AssignedDeliveryman?.FullName ?? o.Deliveryman?.FullName ?? string.Empty,
+                        AvailableActions = AvailableActionsFor(canonical, isHome, hasRider),
+                    };
+                }).ToList(),
+            };
+
+            return View(model);
+        }
+
+        // POST: /Order/UpdateFulfillmentStatus  (JSON: { orderId, newStatus })
+        [HttpPost]
+        [Authorize(Roles = "Pharmacy Manager,Manager")]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> UpdateFulfillmentStatus([FromBody] UpdateFulfillmentStatusDto dto)
+        {
+            var pharmacyId = this.ResolvePharmacyId();
+            if (pharmacyId == Guid.Empty || dto == null || dto.OrderId == Guid.Empty)
+            {
+                return BadRequest(new { success = false, message = "Invalid request." });
+            }
+
+            var token = (dto.NewStatus ?? string.Empty).Trim().ToUpperInvariant();
+            var target = token switch
+            {
+                "PREPARING" or "IN_PREPARATION" => OrderStatuses.InPreparation,
+                "READY_FOR_PICKUP" => OrderStatuses.ReadyForPickup,
+                "OUT_FOR_DELIVERY" => OrderStatuses.OutForDelivery,
+                "COMPLETED" => OrderStatuses.Completed,
+                _ => string.Empty,
+            };
+            if (target.Length == 0)
+            {
+                return BadRequest(new { success = false, message = "Status must be PREPARING, READY_FOR_PICKUP, OUT_FOR_DELIVERY or COMPLETED." });
+            }
+
+            var order = await _context.Orders
+                .Include(o => o.OrderItems).ThenInclude(i => i.Medicine)
+                .FirstOrDefaultAsync(o => o.Id == dto.OrderId
+                                       && o.PharmacyId == pharmacyId
+                                       && o.OrderType != "POS"
+                                       && o.OrderType != "B2B_MEDI_PLUS"
+                                       && !o.IsB2BOrder);
+            if (order == null)
+            {
+                return NotFound(new { success = false, message = "Online order not found in your branch." });
+            }
+
+            var current = OrderStatuses.Normalize(order.OrderStatus ?? order.Status);
+            var delivery = OrderDeliveryStatuses.Normalize(order.DeliveryStatus);
+            var isHome = delivery != OrderDeliveryStatuses.NotRequired;
+            var hasRider = !string.IsNullOrWhiteSpace(order.AssignedDeliverymanId) || !string.IsNullOrWhiteSpace(order.DeliverymanId);
+
+            if (!AvailableActionsFor(current, isHome, hasRider).Any(a => a.Value == target))
+            {
+                return BadRequest(new { success = false, message = $"An order that is {OrderPresentation.ShortLabel(current)} cannot move to {OrderPresentation.ShortLabel(target)}." });
+            }
+
+            var now = DateTime.UtcNow;
+            order.OrderStatus = target;
+            order.Status = target;
+            order.UpdatedAt = now;
+
+            var deliveryRow = await _context.Deliveries.FirstOrDefaultAsync(d => d.OrderId == order.Id);
+
+            if (target == OrderStatuses.OutForDelivery)
+            {
+                // The parcel physically leaves the counter; the rider's own portal
+                // then drives PICKED_UP -> IN_TRANSIT -> DONE on the delivery row.
+                if (deliveryRow != null && deliveryRow.Status is DeliveryStatuses.Pending or DeliveryStatuses.Assigned)
+                {
+                    deliveryRow.DeliverymanId ??= order.AssignedDeliverymanId ?? order.DeliverymanId;
+                    deliveryRow.Status = DeliveryStatuses.Assigned;
+                    deliveryRow.AssignedAt ??= now;
+                    deliveryRow.UpdatedAt = now;
+                }
+            }
+            else if (target == OrderStatuses.Completed)
+            {
+                if (isHome)
+                {
+                    order.DeliveryStatus = OrderDeliveryStatuses.Delivered;
+                    if (deliveryRow != null
+                        && deliveryRow.Status != DeliveryStatuses.Done
+                        && deliveryRow.Status != DeliveryStatuses.Cancelled)
+                    {
+                        deliveryRow.Status = DeliveryStatuses.Done;
+                        deliveryRow.CompletedAt ??= now;
+                        deliveryRow.UpdatedAt = now;
+                    }
+                }
+
+                // Cash is settled when the hand-over happens, mirroring the rider flow.
+                if (order.PaymentStatus != "PAID"
+                    && (order.PaymentMethod == "CASH" || order.PaymentMethod == "COD"))
+                {
+                    order.PaymentStatus = "PAID";
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            return Json(new
+            {
+                success = true,
+                orderId = order.Id,
+                orderNumber = order.OrderNumber,
+                message = $"Order {order.OrderNumber} moved to {OrderPresentation.ShortLabel(target)}.",
+            });
+        }
+
+        /// <summary>
+        /// Legal manager transitions for the queue board, shared by GET and POST.
+        /// Values are the canonical OrderStatuses strings so the POST guard
+        /// (which normalizes its target) matches the options the GET rendered.
+        /// </summary>
+        private static List<(string Value, string Label)> AvailableActionsFor(string canonicalStatus, bool isHomeDelivery, bool hasRider)
+        {
+            var actions = new List<(string, string)>();
+            switch (canonicalStatus)
+            {
+                case OrderStatuses.PendingApproval:
+                case OrderStatuses.Approved:
+                    actions.Add((OrderStatuses.InPreparation, "Mark as Preparing"));
+                    actions.Add((OrderStatuses.ReadyForPickup, "Mark Ready for Pickup"));
+                    actions.Add((OrderStatuses.Completed, "Mark Completed"));
+                    break;
+                case OrderStatuses.InPreparation:
+                    actions.Add((OrderStatuses.ReadyForPickup, "Mark Ready for Pickup"));
+                    actions.Add((OrderStatuses.Completed, "Mark Completed"));
+                    break;
+                case OrderStatuses.ReadyForPickup:
+                    if (isHomeDelivery && hasRider) actions.Add((OrderStatuses.OutForDelivery, "Hand to Deliveryman"));
+                    actions.Add((OrderStatuses.Completed, "Mark Completed"));
+                    break;
+                case OrderStatuses.OutForDelivery:
+                    actions.Add((OrderStatuses.Completed, "Mark Completed"));
+                    break;
+            }
+            return actions;
+        }
+
+        private static string BuildItemsSummary(Order order)
+        {
+            var groups = order.OrderItems
+                .GroupBy(i => i.Medicine?.BrandName ?? "Medicine")
+                .Select(g => new { Name = g.Key, Qty = g.Sum(i => i.Quantity) })
+                .OrderByDescending(x => x.Qty)
+                .ToList();
+            if (groups.Count == 0) return "No items";
+
+            var first = groups[0];
+            var extra = groups.Count - 1;
+            return extra == 0
+                ? $"{first.Name} x{first.Qty}"
+                : $"{first.Name} x{first.Qty} +{extra} more";
         }
 
         private async Task<Order?> LoadOrderAsync(Guid id)

@@ -109,17 +109,16 @@
             event.preventDefault();
             const button = document.getElementById("btnSaveStaff");
             const feedback = document.getElementById("staffFormFeedback");
-            const tempBox = document.getElementById("staffTempPassword");
 
-            const payload = {
-                fullName: document.getElementById("staffFullName").value.trim(),
-                email: document.getElementById("staffEmail").value.trim(),
-                role: document.getElementById("staffRole").value,
-                phone: document.getElementById("staffPhone").value.trim() || null
-            };
+            const password = (document.getElementById("staffPassword") || {}).value || "";
 
-            if (!payload.fullName || !payload.email) {
+            if (!(document.getElementById("staffFullName").value || "").trim() || !(document.getElementById("staffEmail").value || "").trim()) {
                 showFeedback(feedback, "danger", "Full name and email are required.");
+                return;
+            }
+
+            if (!password || password.length < 6) {
+                showFeedback(feedback, "danger", "Password must be at least 6 characters.");
                 return;
             }
 
@@ -127,19 +126,15 @@
             try {
                 const response = await fetch("/User/CreateStaff", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json", "RequestVerificationToken": csrf },
+                    headers: { "RequestVerificationToken": csrf, "X-Requested-With": "XMLHttpRequest" },
                     credentials: "same-origin",
-                    body: JSON.stringify(payload)
+                    body: new FormData(staffForm)
                 });
                 const data = await response.json().catch(() => ({}));
 
                 if (!response.ok || data.success !== true) throw new Error(data.message || "Could not create the account.");
 
                 showFeedback(feedback, "success", data.message || "Staff account created.");
-                if (data.tempPassword && tempBox) {
-                    document.getElementById("staffTempPasswordValue").textContent = data.tempPassword;
-                    tempBox.classList.remove("d-none");
-                }
                 staffForm.reset();
                 refresh();
             } catch (err) {

@@ -64,7 +64,7 @@ namespace MediGuard.Services
                 return null;
             }
 
-            string fullPath = LocalUploadRoot.TryResolve(_uploadRoot, storedPath.Substring(PathPrefix.Length));
+            string? fullPath = LocalUploadRoot.TryResolve(_uploadRoot, storedPath.Substring(PathPrefix.Length));
             return fullPath != null && File.Exists(fullPath) ? fullPath : null;
         }
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -75,11 +76,26 @@ namespace MediGuard.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [HasPermission("staff.create")]
-        public async Task<IActionResult> CreateStaff([FromBody] CreateStaffViewModel model)
+        public async Task<IActionResult> CreateStaff([FromForm] CreateStaffViewModel model)
         {
-            if (!ModelState.IsValid || model == null)
+            if (model == null)
             {
                 return BadRequest(new { success = false, message = "Invalid data provided." });
+            }
+
+            if (!ModelState.IsValid)
+            {
+                var errors = ModelState
+                    .Where(kv => kv.Value is { Errors.Count: > 0 })
+                    .SelectMany(kv => kv.Value!.Errors.Select(e =>
+                        string.IsNullOrWhiteSpace(e.ErrorMessage) ? $"{kv.Key} is invalid." : e.ErrorMessage))
+                    .ToList();
+
+                return BadRequest(new
+                {
+                    success = false,
+                    message = errors.Count > 0 ? string.Join(" ", errors) : "Invalid data provided."
+                });
             }
 
             if (!TryGetTenantScope(out Guid? scope) || scope == null)

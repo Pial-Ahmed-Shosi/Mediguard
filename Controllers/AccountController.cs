@@ -134,8 +134,87 @@ namespace MediGuard.Controllers
                 return View(model);
             }
 
-            TempData["SuccessMessage"] = "Pharmacy and Manager account registered successfully. Please log in.";
-            return RedirectToAction(nameof(Login));
+            // The manager account is created inactive, so it cannot log in yet. Send the
+            // applicant to a static acknowledgement rather than the login screen.
+            return RedirectToAction(nameof(ManagerPendingApproval));
+        }
+
+        // ==========================================
+        // Hidden acting-admin registration (Ticket: approval workflow)
+        // Unlisted: no header/footer/sidebar/menu links point here by design.
+        // ==========================================
+
+        // GET: /Account/RegisterSecretAdmin
+        [HttpGet("/Account/RegisterSecretAdmin")]
+        [AllowAnonymous]
+        public IActionResult RegisterSecretAdmin()
+        {
+            return View(new SecretAdminRegisterViewModel());
+        }
+
+        // POST: /Account/RegisterSecretAdmin
+        [HttpPost("/Account/RegisterSecretAdmin")]
+        [AllowAnonymous]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RegisterSecretAdmin(SecretAdminRegisterViewModel model)
+        {
+            if (!ModelState.IsValid)
+            {
+                return View(model);
+            }
+
+            var email = model.Email.Trim().ToLowerInvariant();
+            if (await _userManager.FindByEmailAsync(email) != null)
+            {
+                ModelState.AddModelError(string.Empty, "An account with this email already exists.");
+                return View(model);
+            }
+
+            var user = new ApplicationUser
+            {
+                UserName = email,
+                Email = email,
+                FullName = model.FullName.Trim(),
+                PhoneNumber = string.IsNullOrWhiteSpace(model.PhoneNumber) ? null : model.PhoneNumber.Trim(),
+                Role = ApplicationRoles.Admin,
+                // Inactive until a Top Admin flips IsActive = true directly in PostgreSQL.
+                IsActive = false,
+                EmailConfirmed = true,
+                CreatedAt = DateTime.UtcNow
+            };
+
+            var createResult = await _userManager.CreateAsync(user, model.Password);
+            if (!createResult.Succeeded)
+            {
+                foreach (var error in createResult.Errors)
+                {
+                    ModelState.AddModelError(string.Empty, error.Description);
+                }
+
+                return View(model);
+            }
+
+            await _userManager.AddToRoleAsync(user, ApplicationRoles.Admin);
+
+            // No sign-in here: the account is inactive and the login guard blocks it
+            // until a Top Admin activates the row directly in the database.
+            return RedirectToAction(nameof(AdminPendingActivation));
+        }
+
+        // GET: /Account/AdminPendingActivation
+        [HttpGet("/Account/AdminPendingActivation")]
+        [AllowAnonymous]
+        public IActionResult AdminPendingActivation()
+        {
+            return View();
+        }
+
+        // GET: /Account/ManagerPendingApproval
+        [HttpGet("/Account/ManagerPendingApproval")]
+        [AllowAnonymous]
+        public IActionResult ManagerPendingApproval()
+        {
+            return View();
         }
 
         // GET: /Account/Login
@@ -157,6 +236,16 @@ namespace MediGuard.Controllers
 
             if (!ModelState.IsValid)
             {
+                return View(model);
+            }
+
+            // Account-state guard: runs before either authentication path so inactive
+            // (pending-approval or not-yet-activated) accounts can never sign in, including
+            // through the Identity PasswordSignInAsync fallback which ignores IsActive.
+            var account = await _userManager.FindByEmailAsync(model.Email!);
+            if (account != null && !account.IsActive)
+            {
+                ModelState.AddModelError(string.Empty, "Your account is pending administrator approval and activation.");
                 return View(model);
             }
 
@@ -273,6 +362,13 @@ namespace MediGuard.Controllers
             if (user == null)
             {
                 return NotFound();
+            }
+
+            if (!ModelState.IsValid)
+            {
+                // Email is read-only on this form, so it can never fail it. Drop the entry
+                // instead of blocking the save with a field the user cannot edit anyway.
+                ModelState.Remove(nameof(model.Email));
             }
 
             if (!ModelState.IsValid)

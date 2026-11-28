@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -160,8 +159,6 @@ namespace MediGuard.Services
                 return (false, "A user with this email address already exists.", null);
             }
 
-            string tempPassword = GenerateTemporaryPassword();
-
             var user = new ApplicationUser
             {
                 Id = Guid.NewGuid().ToString(),
@@ -175,7 +172,7 @@ namespace MediGuard.Services
                 EmailConfirmed = true
             };
 
-            var result = await _userManager.CreateAsync(user, tempPassword);
+            var result = await _userManager.CreateAsync(user, model.Password);
             if (!result.Succeeded)
             {
                 string errors = string.Join(", ", result.Errors.Select(e => e.Description));
@@ -184,7 +181,7 @@ namespace MediGuard.Services
 
             await _userManager.AddToRoleAsync(user, role);
 
-            return (true, $"{user.FullName} can now sign in with this temporary password.", tempPassword);
+            return (true, $"{user.FullName} can now sign in with the password you set.", null);
         }
 
         public async Task<StaffPermissionsViewModel?> GetPermissionsAsync(Guid? pharmacyId, string userId)
@@ -341,22 +338,6 @@ namespace MediGuard.Services
             return pharmacyId.HasValue
                 ? await _context.Users.Include(u => u.Pharmacy).FirstOrDefaultAsync(u => u.Id == normalized && u.PharmacyId == pharmacyId.Value)
                 : await _context.Users.Include(u => u.Pharmacy).FirstOrDefaultAsync(u => u.Id == normalized);
-        }
-
-        private static string GenerateTemporaryPassword()
-        {
-            const string validChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890!@#$%^&*";
-            using var rng = RandomNumberGenerator.Create();
-            byte[] bytes = new byte[10];
-            rng.GetBytes(bytes);
-
-            char[] chars = new char[10];
-            for (int i = 0; i < 10; i++)
-            {
-                chars[i] = validChars[bytes[i] % validChars.Length];
-            }
-
-            return "Mg1!" + new string(chars);
         }
     }
 }

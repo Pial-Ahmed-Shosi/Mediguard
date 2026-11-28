@@ -36,6 +36,7 @@ namespace MediGuard.Controllers
                 .AsNoTracking()
                 .Include(p => p.Category)
                 .Include(p => p.Pharmacy)
+                .Include(p => p.Medicine)
                 .Where(p => p.IsActive && p.StockQuantity >= 0);
 
             if (medicineTerm != null)

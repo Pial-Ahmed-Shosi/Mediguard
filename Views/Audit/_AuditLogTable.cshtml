@@ -1,10 +1,19 @@
 ﻿
-@model IEnumerable<MediGuard.Models.ViewModels.AuditLogEntryViewModel>
+@model MediGuard.Models.ViewModels.AuditLogPageViewModel
+
+@{
+    var showBranch = Model.IsPlatformScope;
+    var columns = showBranch ? 7 : 6;
+}
 
 <table class="table audit-table align-middle mb-0">
     <thead>
         <tr>
             <th scope="col">Timestamp</th>
+            @if (showBranch)
+            {
+                <th scope="col">Branch</th>
+            }
             <th scope="col">User / Role</th>
             <th scope="col">Action</th>
             <th scope="col">Entity / Module</th>
@@ -14,10 +23,10 @@
     </thead>
 
     <tbody>
-        @if (!Model.Any())
+        @if (Model.Entries.Count == 0)
         {
             <tr>
-                <td colspan="6" class="text-center py-5">
+                <td colspan="@columns" class="text-center py-5">
                     <div class="audit-empty-state">
                         <div class="audit-empty-icon">⌕</div>
                         <h3 class="h6 fw-semibold">No audit entries found</h3>
@@ -31,7 +40,7 @@
         }
         else
         {
-            @foreach (var entry in Model)
+            @foreach (var entry in Model.Entries)
             {
                 var action = (entry.ActionType ?? "").ToUpperInvariant();
 
@@ -44,6 +53,13 @@
                             @entry.Timestamp.ToString("HH:mm:ss")
                         </div>
                     </td>
+
+                    @if (showBranch)
+                    {
+                        <td class="text-nowrap">
+                            <span class="fw-medium">@(entry.BranchName ?? "Unassigned")</span>
+                        </td>
+                    }
 
                     <td>
                         <div class="fw-semibold">@entry.UserName</div>

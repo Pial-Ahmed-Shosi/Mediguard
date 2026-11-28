@@ -53,6 +53,14 @@ namespace MediGuard.Controllers
         [HttpGet]
         public async Task<IActionResult> Upload(Guid orderId)
         {
+            // The upload form is always scoped to one order, so a bare /Prescription/Upload
+            // link has nothing to attach the file to. Send those visitors to the list, which
+            // links every order still waiting for a prescription copy.
+            if (orderId == Guid.Empty)
+            {
+                return RedirectToAction(nameof(MyPrescriptions));
+            }
+
             var order = await LoadAccessibleOrderAsync(orderId);
             if (order == null)
             {

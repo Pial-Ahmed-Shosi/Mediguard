@@ -4,101 +4,29 @@
 @{
     ViewData["Title"] = "Dashboard";
 
-    var actions = new List<(string Label, string Icon, string Url, string Hint)>();
-
-    switch (Model.RoleName)
-    {
-        case ApplicationRoles.Customer:
-            actions.Add(("Search medicines", "bi-search", "/Storefront", "Name, pharmacy or area"));
-            actions.Add(("Upload a prescription", "bi-file-earmark-medical", "/Prescription/Upload", "Track review status"));
-            actions.Add(("Cart & checkout", "bi-cart", "/Storefront", "Cash, bKash, Nagad, Rocket or card"));
-            actions.Add(("Billing history", "bi-receipt", "/Order", "Invoices and re-order"));
-            break;
-
-        case ApplicationRoles.PharmacyManager:
-            actions.Add(("Open POS terminal", "bi-cart3", "/POS", "Walk-in sale, auto stock deduction"));
-            actions.Add(("Inventory & batches", "bi-boxes", "/Inventory", "Search by name or batch number"));
-            actions.Add(("Restock a batch", "bi-box-seam", "/Inventory/CreateBatch", "Add stock against a batch number"));
-            actions.Add(("Online order queue", "bi-list-task", "/POS", "Accept, prepare, ready, assign rider"));
-            actions.Add(("Verify prescriptions", "bi-file-earmark-medical", "/Prescription/PendingQueue", "Approve or reject with notes"));
-            actions.Add(("Manage staff", "bi-people", "/User", "Roles and permissions"));
-            break;
-
-        case ApplicationRoles.Pharmacist:
-            actions.Add(("Prescription queue", "bi-file-earmark-medical", "/Prescription/PendingQueue", "Verify uploaded prescriptions"));
-            actions.Add(("Expiry & shortage alerts", "bi-calendar-x", "/Notification/ExpiredMedicines", "Batches to act on today"));
-            actions.Add(("Inventory", "bi-boxes", "/Inventory", "Dual-field search: medicine or batch"));
-            actions.Add(("Add a batch", "bi-box-seam", "/Inventory/CreateBatch", "Record incoming stock"));
-            break;
-
-        case ApplicationRoles.Cashier:
-            actions.Add(("POS terminal", "bi-cart3", "/POS", "Ring up a walk-in customer"));
-            actions.Add(("Daily counter report", "bi-journal-text", "/Audit", "Drawer and online payments"));
-            actions.Add(("Stock lookup", "bi-boxes", "/Inventory", "Check availability before selling"));
-            break;
-
-        case ApplicationRoles.Deliveryman:
-            actions.Add(("My delivery tasks", "bi-truck", "/Deliveryman", "Confirm pickup to mark delivered"));
-            actions.Add(("COD settlement", "bi-cash-coin", "/Deliveryman", "Cash collected and handed over"));
-            actions.Add(("Profile & vehicle", "bi-person-vcard", "/Account/UserProfile", "Photo shown to customers"));
-            break;
-
-        case ApplicationRoles.Admin:
-            actions.Add(("Platform health", "bi-activity", "/Admin", "Pharmacies, orders, payments"));
-            actions.Add(("User directory", "bi-people", "/User", "Approve, suspend, assign roles"));
-            actions.Add(("Master medicine catalog", "bi-capsule", "/Medicine", "Global list with OTC / Rx flags"));
-            actions.Add(("Payment gateways", "bi-credit-card", "/Admin/MediPlusConfig", "Configure credentials"));
-            actions.Add(("Financial ledger", "bi-cash-stack", "/Audit", "Revenue, commission, rider payouts"));
-            actions.Add(("Security & audit log", "bi-shield-check", "/Audit", "Who did what, when"));
-            break;
-    }
+    // Riders have a dedicated dispatch board; every other role shares the
+    // token-driven workspace in _RoleWorkspace.
+    var isRider = ApplicationRoles.Is(Model.RoleName, ApplicationRoles.Deliveryman) && Model.Rider != null;
 }
 
-<div class="container py-4">
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-        <div>
-            <h3 class="fw-bold mb-1 text-teal">@Model.RoleName dashboard</h3>
-            <p class="text-muted mb-0">
-                @if (Model.IsBranchScoped)
-                {
-                    <text>Scoped to branch <strong>@Model.PharmacyName</strong>.</text>
-                }
-                else
-                {
-                    <text>Signed in as <strong>@Model.FullName</strong>.</text>
-                }
-            </p>
-        </div>
-        <a class="btn btn-teal-solid px-4 py-2" asp-controller="Account" asp-action="UserProfile">
-            <i class="bi bi-person-gear me-1"></i> My profile
-        </a>
+@if (isRider)
+{
+    <div class="container-xxl px-lg-4">
+        <partial name="_RiderWorkspace" model="Model.Rider" />
     </div>
+}
+else
+{
+    <partial name="_RoleWorkspace" model="Model" />
+}
 
-    @if (actions.Count > 0)
+@section Styles {
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/role-workspace.css" asp-append-version="true" />
+    @if (isRider)
     {
-        <div class="row g-3 mb-4">
-            @foreach (var action in actions)
-            {
-                <div class="col-md-6 col-lg-4">
-                    <a href="@action.Url" class="card border-0 shadow-sm h-100 text-decoration-none">
-                        <div class="card-body d-flex gap-3 align-items-start">
-                            <div class="fs-2 text-teal"><i class="bi @action.Icon"></i></div>
-                            <div>
-                                <div class="fw-bold text-dark">@action.Label</div>
-                                <div class="text-muted small">@action.Hint</div>
-                            </div>
-                        </div>
-                    </a>
-                </div>
-            }
-        </div>
+        <link rel="stylesheet" href="~/css/rider-portal.css" asp-append-version="true" />
     }
-
-    @if (Model.Kpis.Count == 0)
-    {
-        <div class="alert alert-warning">
-            Your account has no branch assigned, so there is nothing to report yet.
-            Ask a platform administrator to link you to a pharmacy.
-        </div>
-    }
-</div>
+}

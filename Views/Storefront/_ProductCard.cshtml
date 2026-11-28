@@ -158,10 +158,14 @@
     </div>
 
     <!-- Centered Product Image -->
+    @{
+        // Listing image first; fall back to the photo uploaded on the linked catalog medicine.
+        var cardImageUrl = string.IsNullOrWhiteSpace(Model.ImageUrl) ? Model.Medicine?.ImageUrl : Model.ImageUrl;
+    }
     <div class="mg-card-img-container">
-        @if (!string.IsNullOrWhiteSpace(Model.ImageUrl))
+        @if (!string.IsNullOrWhiteSpace(cardImageUrl))
         {
-            <img src="@Model.ImageUrl" alt="@Model.BrandName" loading="lazy" />
+            <img src="@cardImageUrl" alt="@Model.BrandName" loading="lazy" />
         }
         else
         {

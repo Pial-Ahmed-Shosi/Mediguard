@@ -1,0 +1,161 @@
+@model MediGuard.Models.ViewModels.PendingPharmaciesViewModel
+@{
+    ViewData["Title"] = "Pending approvals";
+    var notice = TempData["AdminNotice"] as string;
+    var error = TempData["AdminError"] as string;
+}
+
+<div class="rw">
+    <div class="container-xxl px-lg-4">
+
+        <!-- ===================== HERO ===================== -->
+        <section class="rw-hero">
+            <div class="rw-hero-main">
+                <div class="rw-avatar"><i class="bi bi-clipboard-check" style="font-size:1.5rem;"></i></div>
+                <div style="min-width:0;">
+                    <div class="rw-hero-title">
+                        <h1>Pending pharmacy approvals</h1>
+                        <span class="rw-pill rw-pill-glass"><i class="bi bi-buildings"></i> Administration</span>
+                        <span class="rw-count rw-pill rw-pill-glass"><i class="bi bi-hourglass-split"></i> @Model.Rows.Count waiting</span>
+                    </div>
+                    <div class="rw-hero-meta">
+                        <span><i class="bi bi-person-video3"></i>Self-registered managers awaiting verification</span>
+                        <span><i class="bi bi-shield-check"></i>Approving activates the manager account and its branch</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rw-hero-actions">
+                <a class="rw-btn rw-btn-light" asp-controller="Admin" asp-action="Index">
+                    <i class="bi bi-gauge"></i> Platform overview
+                </a>
+                <a class="rw-btn rw-btn-glass" asp-controller="Dashboard" asp-action="Index">
+                    <i class="bi bi-speedometer2"></i> My dashboard
+                </a>
+            </div>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(notice))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-ok" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-check-circle"></i> @notice
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-off" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-exclamation-triangle"></i> @error
+                </div>
+            </div>
+        }
+
+        <!-- ===================== QUEUE TABLE ===================== -->
+        <section class="rw-section">
+            <div class="rw-section-head">
+                <div>
+                    <h2><i class="bi bi-inbox"></i> Verification queue</h2>
+                    <p class="rw-section-sub">Applications are listed oldest first. Review the license and contact details before approving.</p>
+                </div>
+            </div>
+
+            <div class="rw-card" style="overflow-x:auto;">
+                @if (Model.Rows.Count == 0)
+                {
+                    <p class="text-muted mb-0"><i class="bi bi-check2-circle me-1"></i>No pending applications right now. New pharmacy registrations will appear here.</p>
+                }
+                else
+                {
+                    <table class="rw-table">
+                        <thead>
+                            <tr>
+                                <th>Manager</th>
+                                <th>Pharmacy</th>
+                                <th>License</th>
+                                <th>Contact</th>
+                                <th>Submitted</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Rows)
+                            {
+                                <tr>
+                                    <td>
+                                        <span class="rw-cell-title">@row.FullName</span>
+                                        <br />
+                                        <span class="rw-cell-sub">@row.Email</span>
+                                    </td>
+                                    <td>
+                                        <span class="rw-cell-title">@row.PharmacyName</span>
+                                        <br />
+                                        <span class="rw-cell-sub">@(string.IsNullOrWhiteSpace(row.City) ? row.PharmacyDomain : row.City)</span>
+                                    </td>
+                                    <td class="rw-cell-sub">
+                                        @if (!string.IsNullOrWhiteSpace(row.LicenseNumber))
+                                        {
+                                            @row.LicenseNumber
+                                        }
+                                        else
+                                        {
+                                            <text>&mdash;</text>
+                                        }
+                                    </td>
+                                    <td class="rw-cell-sub">
+                                        @(string.IsNullOrWhiteSpace(row.PhoneNumber) ? "No phone" : row.PhoneNumber)
+                                        @if (!string.IsNullOrWhiteSpace(row.Address))
+                                        {
+                                            <br />
+                                            <span>@row.Address</span>
+                                        }
+                                    </td>
+                                    <td class="rw-cell-sub">@row.SubmittedText</td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex flex-wrap gap-2 justify-content-end">
+                                            <form asp-controller="Admin" asp-action="ApprovePharmacy" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="managerId" value="@row.ManagerId" />
+                                                <input type="hidden" name="pharmacyId" value="@row.PharmacyId" />
+                                                <button type="submit" class="rw-btn rw-btn-light">
+                                                    <i class="bi bi-check-lg"></i> Approve
+                                                </button>
+                                            </form>
+                                            <form asp-controller="Admin" asp-action="RejectPharmacy" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="managerId" value="@row.ManagerId" />
+                                                <input type="hidden" name="pharmacyId" value="@row.PharmacyId" />
+                                                <input type="text" name="reason" class="form-control form-control-sm d-inline-block" style="width:9rem;" placeholder="Reason (optional)" />
+                                                <button type="submit" class="rw-btn rw-btn-glass">
+                                                    <i class="bi bi-x-lg"></i> Reject
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </section>
+
+        <div class="rw-note">
+            <i class="bi bi-shield-lock"></i>
+            <div>
+                <strong>Approval policy</strong>
+                Rejected applications stay inactive and are removed from this queue only when the manager
+                record itself is deleted. Approving sets <span class="fw-semibold">IsActive</span> on both the
+                manager account and the pharmacy branch.
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Styles {
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/role-workspace.css" asp-append-version="true" />
+}

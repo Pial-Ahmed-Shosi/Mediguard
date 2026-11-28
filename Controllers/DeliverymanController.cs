@@ -19,9 +19,16 @@ namespace MediGuard.Controllers
 
         // GET: /Deliveryman/Index (Main Delivery Dashboard View)
         [HttpGet]
-        public IActionResult Index()
+        public async Task<IActionResult> Index()
         {
-            return View();
+            var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(currentUserId))
+            {
+                return RedirectToAction("Login", "Account");
+            }
+
+            var model = await _deliveryService.GetRiderDashboardAsync(currentUserId);
+            return View(model);
         }
 
         // GET: /Deliveryman/GetMyDeliveries?statusFilter=PENDING

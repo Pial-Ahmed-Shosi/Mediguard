@@ -10,11 +10,6 @@
         ? ViewContext.HttpContext.Items[TenantRbacMiddleware.UserRoleKey] as string ?? ApplicationRoles.Customer
         : null;
 
-    var permissions = authenticated
-        ? ViewContext.HttpContext.Items[TenantRbacMiddleware.UserPermissionsKey] as HashSet<string>
-            ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
     string NavLink(string controller, string action, string label, string icon, string? badgeId = null)
     {
         var isActive = string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
@@ -26,67 +21,14 @@
         return $"<a class=\"nav-link{(isActive ? " active" : "")}\" href=\"/{controller}{(string.IsNullOrEmpty(action) ? "" : "/" + action)}\"><i class=\"bi {icon} me-1\"></i>{label}{badge}</a>";
     }
 
-    bool Has(string permission) => permissions.Contains(permission);
-
     var menu = new List<(string Controller, string Action, string Label, string Icon)>();
 
     if (authenticated)
     {
+        // Role-specific items moved to the sidebar. The navbar keeps only
+        // Dashboard, Profile, and Logout to stay clean.
         menu.Add(("Dashboard", "Index", "Dashboard", "bi-speedometer2"));
-
-        switch (role)
-        {
-            case ApplicationRoles.Customer:
-                menu.Add(("Storefront", "Index", "Find Medicines", "bi-search"));
-                menu.Add(("Cart", "Index", "Cart", "bi-cart3"));
-                menu.Add(("Order", "Index", "My Orders", "bi-bag-check"));
-                menu.Add(("Prescription", "MyPrescriptions", "My Prescriptions", "bi-file-earmark-medical"));
-                menu.Add(("Notification", "Index", "Alerts", "bi-bell"));
-                menu.Add(("Account", "UserProfile", "My Profile", "bi-person-circle"));
-                break;
-
-            case ApplicationRoles.PharmacyManager:
-                if (Has(PermissionCodes.PosSell)) { menu.Add(("POS", "Index", "POS Counter", "bi-cart3")); }
-                if (Has(PermissionCodes.InventoryView)) { menu.Add(("Inventory", "Index", "Inventory", "bi-boxes")); }
-                menu.Add(("Medicine", "Index", "Medicines", "bi-capsule"));
-                menu.Add(("Category", "Index", "Categories", "bi-tags"));
-                menu.Add(("Manufacturer", "Index", "Manufacturers", "bi-building-gear"));
-                menu.Add(("Prescription", "PendingQueue", "Prescriptions", "bi-file-earmark-medical"));
-                menu.Add(("User", "Index", "Staff", "bi-people"));
-                if (Has(PermissionCodes.B2BMediPlusAccess)) { menu.Add(("MediPlusB2B", "Create", "Medi+ B2B", "bi-shield-plus")); }
-                if (Has(PermissionCodes.BranchOpenClose)) { menu.Add(("Branch", "Index", "Branch Status", "bi-shop")); }
-                menu.Add(("Notification", "BranchAlerts", "Stock Alerts", "bi-bell"));
-                menu.Add(("Audit", "Index", "Reports", "bi-journal-text"));
-                break;
-
-            case ApplicationRoles.Pharmacist:
-                menu.Add(("Prescription", "PendingQueue", "Verify Prescriptions", "bi-file-earmark-medical"));
-                menu.Add(("Inventory", "Index", "Inventory", "bi-boxes"));
-                menu.Add(("Medicine", "Index", "Medicines", "bi-capsule"));
-                menu.Add(("Notification", "BranchAlerts", "Stock Alerts", "bi-bell"));
-                menu.Add(("Notification", "ExpiredMedicines", "Expiry Alerts", "bi-calendar-x"));
-                break;
-
-            case ApplicationRoles.Cashier:
-                if (Has(PermissionCodes.PosSell)) { menu.Add(("POS", "Index", "POS Counter", "bi-cart3")); }
-                menu.Add(("Inventory", "Index", "Stock Lookup", "bi-boxes"));
-                break;
-
-            case ApplicationRoles.Deliveryman:
-                menu.Add(("Deliveryman", "Index", "My Deliveries", "bi-truck"));
-                menu.Add(("Account", "UserProfile", "My Profile", "bi-person-circle"));
-                break;
-
-            case ApplicationRoles.Admin:
-                menu.Add(("Admin", "Index", "Platform", "bi-buildings"));
-                menu.Add(("User", "Index", "Users", "bi-people"));
-                menu.Add(("Medicine", "Index", "Master Catalog", "bi-capsule"));
-                menu.Add(("Category", "Index", "Categories", "bi-tags"));
-                menu.Add(("Manufacturer", "Index", "Manufacturers", "bi-building-gear"));
-                menu.Add(("Admin", "MediPlusConfig", "Gateways", "bi-credit-card"));
-                menu.Add(("Audit", "Index", "Audit Log", "bi-shield-check"));
-                break;
-        }
+        menu.Add(("Account", "UserProfile", "My Profile", "bi-person-circle"));
     }
 }
 
@@ -112,9 +54,9 @@
     @if (authenticated)
     {
         <span class="text-muted fw-semibold">
-            <i class="bi bi-person-circle" style="color: var(--mg-teal);"></i> @User.Identity!.Name
+            <i class="bi bi-person-circle" style="color: var(--brand-600);"></i> @User.Identity!.Name
         </span>
-        <span class="badge bg-teal-subtle text-teal">@role</span>
+        <span class="mg-role-chip"><i class="bi bi-shield-check"></i> @role</span>
         <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-teal-outline btn-sm px-3 py-1">

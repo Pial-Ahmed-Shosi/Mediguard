@@ -24,11 +24,20 @@ else
                 <div class="card medicine-card h-100 border-0 shadow-sm rounded-3 overflow-hidden">
                     <!-- Stock + Rating header -->
                     <div class="position-relative">
-                        <!-- Placeholder image area (no image field in model) -->
-                        <div class="bg-light d-flex align-items-center justify-content-center"
-                             style="height: 160px;">
-                            <i class="bi bi-capsule display-4 text-secondary opacity-50"></i>
-                        </div>
+                        <!-- Product photo when uploaded; capsule placeholder otherwise -->
+                        @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
+                        {
+                            <img src="@item.ImageUrl" alt="@item.BrandName" loading="lazy"
+                                 class="d-block w-100 bg-light"
+                                 style="height: 160px; object-fit: contain;" />
+                        }
+                        else
+                        {
+                            <div class="bg-light d-flex align-items-center justify-content-center"
+                                 style="height: 160px;">
+                                <i class="bi bi-capsule display-4 text-secondary opacity-50"></i>
+                            </div>
+                        }
 
                         <!-- Stock badge -->
                         <span class="badge @stockClass stock-badge position-absolute top-0 start-0 m-2">

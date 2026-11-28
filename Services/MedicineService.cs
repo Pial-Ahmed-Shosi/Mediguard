@@ -133,6 +133,7 @@ namespace MediGuard.Services
                 Unit = medicine.Unit,
                 Price = medicine.Price,
                 IsActive = medicine.IsActive,
+                ImageUrl = medicine.ImageUrl,
                 CreatedAt = medicine.CreatedAt,
                 TotalStock = medicine.Batches
                     .Where(b => b.Status == "ACTIVE" && b.ExpiryDate > utcNow)
@@ -198,6 +199,10 @@ namespace MediGuard.Services
             _context.Medicines.Add(medicine);
             await _context.SaveChangesAsync();
 
+            // Surface the new catalog item on the public storefront for this pharmacy.
+            await StorefrontCatalogSync.EnsureListingForMedicineAsync(_context, medicine);
+            await _context.SaveChangesAsync();
+
             return (true, "Medicine created successfully.", medicine.Id);
         }
 
@@ -229,6 +234,10 @@ namespace MediGuard.Services
             medicine.UpdatedAt = DateTime.UtcNow;
 
             _context.Medicines.Update(medicine);
+            await _context.SaveChangesAsync();
+
+            // Keep the public storefront listing in sync with the edited catalog item.
+            await StorefrontCatalogSync.EnsureListingForMedicineAsync(_context, medicine);
             await _context.SaveChangesAsync();
 
             return (true, "Medicine updated successfully.");

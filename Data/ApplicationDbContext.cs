@@ -46,6 +46,9 @@ namespace MediGuard.Data
         // --- Expiry & Alerts Tables (Ticket 24) ---
         public DbSet<Notification> Notifications { get; set; } = null!;
 
+        // --- Medi+ B2B Module: partner API keys ---
+        public DbSet<PharmacyApiKey> PharmacyApiKeys { get; set; } = null!;
+
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
@@ -74,6 +77,11 @@ namespace MediGuard.Data
             builder.Entity<Pharmacy>()
                 .HasIndex(p => p.LicenseNumber)
                 .IsUnique();
+
+            // B2B approval queue filters on this column.
+            builder.Entity<Pharmacy>()
+                .HasIndex(p => p.B2BStatus)
+                .HasDatabaseName("idx_pharmacies_b2b_status");
 
             // -------------------------------------------------------------
             // RBAC Configuration
@@ -567,8 +575,10 @@ namespace MediGuard.Data
             {
                 entity.ToTable("payments", t =>
                 {
-                    t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK')");
-                    t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED')");
+                    // 'CASH' is written by the walk-in POS counter; 'PAID' marks an over-the-counter
+                    // sale that settled instantly (gateway flows keep using 'SUCCESS').
+                    t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK', 'CASH')");
+                    t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED', 'PAID')");
                 });
 
                 entity.HasKey(p => p.Id);
@@ -698,6 +708,27 @@ namespace MediGuard.Data
             {
                 entity.HasIndex(n => new { n.PharmacyId, n.BatchId, n.UrgencyLevel, n.IsRead })
                       .HasDatabaseName("idx_notifications_expiry_lookup");
+            });
+
+            // -------------------------------------------------------------
+            // Pharmacy API Key Configuration (Medi+ B2B Module)
+            // -------------------------------------------------------------
+            builder.Entity<PharmacyApiKey>(entity =>
+            {
+                entity.HasKey(k => k.Id);
+
+                // Hash lookup runs on every authenticated API request.
+                entity.HasIndex(k => k.ApiKeyHash)
+                      .IsUnique()
+                      .HasDatabaseName("idx_pharmacy_api_keys_hash");
+
+                entity.HasIndex(k => new { k.PharmacyId, k.IsActive })
+                      .HasDatabaseName("idx_pharmacy_api_keys_pharmacy_active");
+
+                entity.HasOne(k => k.Pharmacy)
+                      .WithMany()
+                      .HasForeignKey(k => k.PharmacyId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // -------------------------------------------------------------

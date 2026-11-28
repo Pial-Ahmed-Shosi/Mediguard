@@ -12,7 +12,7 @@
                     <h4 class="fw-bold text-teal mb-1"><i class="bi bi-capsule me-2"></i>Edit @Model.BrandName</h4>
                     <p class="text-muted small mb-4">Adjusting the price here does not change batches already priced at the counter.</p>
 
-                    <form asp-controller="Medicine" asp-action="Edit" method="post">
+                    <form asp-controller="Medicine" asp-action="Edit" method="post" enctype="multipart/form-data">
                         <div asp-validation-summary="ModelOnly" class="alert alert-danger py-2 small"></div>
                         <input type="hidden" asp-for="Id" />
                         <input type="hidden" asp-for="PharmacyId" />
@@ -76,6 +76,18 @@
                             <label asp-for="IsRxOnly" class="form-check-label fw-semibold"></label>
                         </div>
 
+                        <div class="mt-4">
+                            <label asp-for="ImageFile" class="form-label fw-semibold"></label>
+                            <div class="d-flex align-items-center gap-3">
+                                <img id="medicineImagePreview" src="@Model.CurrentImageUrl" alt=""
+                                     class="rounded border @(string.IsNullOrWhiteSpace(Model.CurrentImageUrl) ? "d-none" : "")"
+                                     style="width:72px;height:72px;object-fit:contain;background:#f5f8f9;" />
+                                <input asp-for="ImageFile" class="form-control" type="file" accept=".jpg,.jpeg,.png" id="medicineImageInput" />
+                            </div>
+                            <div class="text-muted small">Optional. Leave empty to keep the current image. JPG or PNG, up to 2 MB.</div>
+                            <span asp-validation-for="ImageFile" class="text-danger small"></span>
+                        </div>
+
                         <div class="form-check form-switch mt-2">
                             <input asp-for="IsActive" class="form-check-input" role="switch">
                             <label asp-for="IsActive" class="form-check-label fw-semibold">Active in catalog</label>
@@ -96,4 +108,17 @@
 @section Scripts {
     @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
     <script src="~/js/medicine-form.js" asp-append-version="true"></script>
+    <script>
+        (function () {
+            const input = document.getElementById("medicineImageInput");
+            const preview = document.getElementById("medicineImagePreview");
+            input?.addEventListener("change", () => {
+                const file = input.files && input.files[0];
+                if (preview) {
+                    preview.src = file ? URL.createObjectURL(file) : "@Model.CurrentImageUrl";
+                    preview.style.display = (file || "@Model.CurrentImageUrl") ? "block" : "none";
+                }
+            });
+        })();
+    </script>
 }

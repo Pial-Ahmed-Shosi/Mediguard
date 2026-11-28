@@ -407,7 +407,7 @@
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted text-uppercase">B2B API Public Key</label>
                             <div class="input-group">
-                                <input type="text" class="form-control font-monospace bg-light" id="displayApiKey" value="@(string.IsNullOrEmpty(Model.ApiKey) ? "mp_live_未生成 (Click Generate New Key)" : Model.ApiKey)" readonly>
+                                <input type="text" class="form-control font-monospace bg-light" id="displayApiKey" value="@(string.IsNullOrEmpty(Model.ApiKey) ? "mp_live_not_generated (Click Generate New Key)" : Model.ApiKey)" readonly>
                                 <button class="btn btn-outline-secondary" type="button" id="btnCopyApiKey" title="Copy to clipboard">
                                     <i class="bi bi-clipboard"></i>
                                 </button>

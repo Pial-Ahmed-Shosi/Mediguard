@@ -63,8 +63,8 @@ namespace MediGuard.Services
                 PurchasePrice = model.PurchasePricePerUnit,
                 SellingPrice = model.SellingPricePerUnit,
                 LowStockThreshold = model.LowStockThreshold > 0 ? model.LowStockThreshold : 20,
-                ManufacturingDate = model.ManufacturingDate.Date,
-                ExpiryDate = model.ExpiryDate.Date,
+                ManufacturingDate = DateTime.SpecifyKind(model.ManufacturingDate.Date, DateTimeKind.Utc),
+                ExpiryDate = DateTime.SpecifyKind(model.ExpiryDate.Date, DateTimeKind.Utc),
                 Status = "ACTIVE",
                 CreatedAt = DateTime.UtcNow
             };

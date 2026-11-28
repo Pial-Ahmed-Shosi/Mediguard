@@ -20,17 +20,20 @@ namespace MediGuard.Controllers
         private readonly IMedicineService _medicineService;
         private readonly ICategoryService _categoryService;
         private readonly IManufacturerService _manufacturerService;
+        private readonly IMedicineImageStore _medicineImageStore;
         private readonly ApplicationDbContext _context;
 
         public MedicineController(
             IMedicineService medicineService,
             ICategoryService categoryService,
             IManufacturerService manufacturerService,
+            IMedicineImageStore medicineImageStore,
             ApplicationDbContext context)
         {
             _medicineService = medicineService;
             _categoryService = categoryService;
             _manufacturerService = manufacturerService;
+            _medicineImageStore = medicineImageStore;
             _context = context;
         }
 
@@ -109,6 +112,7 @@ namespace MediGuard.Controllers
                 Price = m.Price,
                 IsRxOnly = m.IsRxOnly,
                 RequiresPrescription = m.RequiresPrescription,
+                ImageUrl = m.ImageUrl,
                 TotalAvailableStock = _context.Batches
                     .Where(b => b.MedicineId == m.Id && b.PharmacyId == pharmacyId && b.Status == "ACTIVE")
                     .Sum(b => b.RemainingQuantity)
@@ -183,12 +187,32 @@ namespace MediGuard.Controllers
                 return View(model);
             }
 
+            // Reject a bad image up front so the medicine is never created without it.
+            string? imageError = ValidateImage(model.ImageFile);
+            if (imageError != null)
+            {
+                ModelState.AddModelError(nameof(model.ImageFile), imageError);
+                await PopulateDropdownsAsync(pharmacyId);
+                return View(model);
+            }
+
             var result = await _medicineService.CreateMedicineAsync(model, pharmacyId);
             if (!result.Success)
             {
                 ModelState.AddModelError("Barcode", result.Message);
                 await PopulateDropdownsAsync(pharmacyId);
                 return View(model);
+            }
+
+            if (model.ImageFile is { Length: > 0 } && result.Id.HasValue)
+            {
+                string imageUrl = await _medicineImageStore.UploadAsync(model.ImageFile, result.Id.Value);
+                var saved = await _context.Medicines.FindAsync(result.Id.Value);
+                if (saved != null)
+                {
+                    saved.ImageUrl = imageUrl;
+                    await _context.SaveChangesAsync();
+                }
             }
 
             TempData["SuccessMessage"] = result.Message;
@@ -217,7 +241,8 @@ namespace MediGuard.Controllers
                 IsRxOnly = medicine.IsRxOnly,
                 Unit = medicine.Unit,
                 Price = medicine.Price,
-                IsActive = medicine.IsActive
+                IsActive = medicine.IsActive,
+                CurrentImageUrl = medicine.ImageUrl
             };
 
             await PopulateDropdownsAsync(pharmacyId, editModel.CategoryId, editModel.ManufacturerId);
@@ -232,6 +257,18 @@ namespace MediGuard.Controllers
 
             if (!ModelState.IsValid)
             {
+                model.CurrentImageUrl = (await _context.Medicines
+                    .FirstOrDefaultAsync(m => m.Id == model.Id && m.PharmacyId == pharmacyId))?.ImageUrl;
+                await PopulateDropdownsAsync(pharmacyId, model.CategoryId, model.ManufacturerId);
+                return View(model);
+            }
+
+            string? imageError = ValidateImage(model.ImageFile);
+            if (imageError != null)
+            {
+                ModelState.AddModelError(nameof(model.ImageFile), imageError);
+                model.CurrentImageUrl = (await _context.Medicines
+                    .FirstOrDefaultAsync(m => m.Id == model.Id && m.PharmacyId == pharmacyId))?.ImageUrl;
                 await PopulateDropdownsAsync(pharmacyId, model.CategoryId, model.ManufacturerId);
                 return View(model);
             }
@@ -244,8 +281,44 @@ namespace MediGuard.Controllers
                 return View(model);
             }
 
+            if (model.ImageFile is { Length: > 0 })
+            {
+                var saved = await _context.Medicines.FindAsync(model.Id);
+                if (saved != null && saved.PharmacyId == pharmacyId)
+                {
+                    string imageUrl = await _medicineImageStore.UploadAsync(model.ImageFile, model.Id);
+                    string? oldImageUrl = saved.ImageUrl;
+                    saved.ImageUrl = imageUrl;
+                    await _context.SaveChangesAsync();
+                    await _medicineImageStore.DeleteAsync(oldImageUrl);
+                }
+            }
+
             TempData["SuccessMessage"] = result.Message;
             return RedirectToAction(nameof(Index));
+        }
+
+        /// <summary>Runs the shared upload rules against the optional image and returns a customer-facing reason, or null when acceptable.</summary>
+        private static string? ValidateImage(Microsoft.AspNetCore.Http.IFormFile? file)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                PrescriptionUploadRules.Validate(
+                    file,
+                    PrescriptionUploadRules.MaxMedicineImageSizeBytes,
+                    PrescriptionUploadRules.AllowedImageMimeTypes,
+                    "medicine image");
+                return null;
+            }
+            catch (ArgumentException ex)
+            {
+                return ex.Message;
+            }
         }
 
         [HttpGet]

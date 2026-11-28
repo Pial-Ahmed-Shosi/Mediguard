@@ -151,7 +151,7 @@ namespace MediGuard.Services
                     Value = pendingOrders.ToString(),
                     Icon = "bi-bag-check",
                     Tone = pendingOrders > 0 ? "warning" : "neutral",
-                    Url = "/POS"
+                    Url = "/Order/Queue"
                 },
                 new()
                 {
@@ -159,7 +159,7 @@ namespace MediGuard.Services
                     Value = awaitingPreparation.ToString(),
                     Icon = "bi-hourglass-split",
                     Tone = "neutral",
-                    Url = "/POS"
+                    Url = "/Order/Queue?status=PREPARING"
                 },
                 new()
                 {
@@ -167,7 +167,7 @@ namespace MediGuard.Services
                     Value = readyForPickup.ToString(),
                     Icon = "bi-bag",
                     Tone = "neutral",
-                    Url = "/POS"
+                    Url = "/Order/Queue?status=READY_FOR_PICKUP"
                 },
                 new()
                 {
@@ -207,7 +207,7 @@ namespace MediGuard.Services
                     Value = openDeliveries.ToString(),
                     Icon = "bi-truck",
                     Tone = "neutral",
-                    Url = "/POS"
+                    Url = "/Delivery/Index"
                 },
                 new()
                 {
@@ -446,7 +446,7 @@ namespace MediGuard.Services
                     Value = ordersToday.ToString(),
                     Icon = "bi-bag",
                     Tone = "neutral",
-                    Url = "/POS"
+                    Url = "/Admin"
                 },
                 new()
                 {
@@ -467,16 +467,14 @@ namespace MediGuard.Services
                     Label = "Prescriptions awaiting review",
                     Value = pendingPrescriptions.ToString(),
                     Icon = "bi-file-earmark-medical",
-                    Tone = pendingPrescriptions > 0 ? "warning" : "neutral",
-                    Url = "/Prescription/PendingQueue"
+                    Tone = pendingPrescriptions > 0 ? "warning" : "neutral"
                 },
                 new()
                 {
                     Label = "Open deliveries",
                     Value = openDeliveries.ToString(),
                     Icon = "bi-truck",
-                    Tone = "neutral",
-                    Url = "/Deliveryman"
+                    Tone = "neutral"
                 },
                 new()
                 {

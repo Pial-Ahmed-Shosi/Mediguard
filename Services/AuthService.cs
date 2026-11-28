@@ -151,6 +151,22 @@ namespace MediGuard.Services
                 return (false, "A user with this email address already exists.");
             }
 
+            // Pharmacies.Domain and Pharmacies.LicenseNumber both have unique indexes. Checking
+            // them here turns a duplicate into a readable field message instead of letting the
+            // insert fail with "an error occurred while saving the entity changes".
+            var cleanDomain = model.PharmacyDomain.TrimStart('@').Trim().ToLower();
+            var licenseNumber = model.LicenseNumber.Trim();
+
+            if (await _context.Pharmacies.AnyAsync(p => p.Domain == cleanDomain))
+            {
+                return (false, $"The pharmacy domain \"{cleanDomain}\" is already registered.");
+            }
+
+            if (await _context.Pharmacies.AnyAsync(p => p.LicenseNumber == licenseNumber))
+            {
+                return (false, $"License number \"{licenseNumber}\" already belongs to a registered pharmacy.");
+            }
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -158,11 +174,13 @@ namespace MediGuard.Services
                 {
                     Id = Guid.NewGuid(),
                     Name = model.PharmacyName,
-                    Domain = model.PharmacyDomain.TrimStart('@').Trim().ToLower(),
-                    LicenseNumber = model.LicenseNumber,
+                    Domain = cleanDomain,
+                    LicenseNumber = licenseNumber,
                     Address = model.Address,
                     City = model.City,
                     IsMediPlusActive = false,
+                    // Held out of the network until an Admin approves the application.
+                    IsActive = false,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -183,7 +201,8 @@ namespace MediGuard.Services
                     PersonalInfoNote = model.PersonalInfoNote,
                     PharmacyId = pharmacy.Id,
                     Role = "Pharmacy Manager",
-                    IsActive = true,
+                    // Pending admin approval; login is blocked until an Admin approves.
+                    IsActive = false,
                     EmailConfirmed = true,
                     CreatedAt = DateTime.UtcNow
                 };
@@ -204,6 +223,19 @@ namespace MediGuard.Services
 
                 await transaction.CommitAsync();
                 return (true, null);
+            }
+            catch (DbUpdateException ex)
+            {
+                await transaction.RollbackAsync();
+                // A race between the duplicate checks above and the insert still ends on a
+                // Postgres unique_violation (23505); say which field collided.
+                var detail = ex.InnerException?.Message ?? ex.Message;
+                if (detail.Contains("idx_pharmacies_domain") || detail.Contains("23505"))
+                {
+                    return (false, $"The pharmacy domain \"{cleanDomain}\" or license number \"{licenseNumber}\" is already registered.");
+                }
+
+                return (false, "Could not save the pharmacy. Please check the details and try again.");
             }
             catch (Exception ex)
             {
