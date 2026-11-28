@@ -17,6 +17,11 @@ namespace MediGuard.Models.ViewModels
 
         public List<AuditLogEntryViewModel> Entries { get; set; }
             = new();
+
+        /// <summary>
+        /// True when an administrator is reviewing every branch instead of a single tenant.
+        /// </summary>
+        public bool IsPlatformScope { get; set; }
     }
 
     public class AuditUserOptionViewModel
@@ -40,6 +45,9 @@ namespace MediGuard.Models.ViewModels
 
         public string EntityName { get; set; } = string.Empty;
         public string IpAddress { get; set; } = string.Empty;
+
+        // Only populated on a platform-wide review; a tenant view already implies the branch.
+        public string? BranchName { get; set; }
 
         // JSON strings; null means no stored snapshot.
         public string? OldValuesJson { get; set; }

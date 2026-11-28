@@ -239,6 +239,15 @@
                                 </div>
                                 <span asp-validation-for="Quantity" class="text-danger small"></span>
                             </div>
+                            <div class="col-md-6">
+                                <label asp-for="LowStockThreshold" class="form-label"></label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="bi bi-exclamation-triangle"></i></span>
+                                    <input asp-for="LowStockThreshold" class="form-control" type="number" min="1" id="lowStockThresholdInput" />
+                                </div>
+                                <div class="form-text">Alert me when this lot drops to or below this many units.</div>
+                                <span asp-validation-for="LowStockThreshold" class="text-danger small"></span>
+                            </div>
                         </div>
                     </div>
 
@@ -253,7 +262,7 @@
                                 <div class="col-md-4">
                                     <label asp-for="PurchasePricePerUnit" class="form-label"></label>
                                     <div class="input-group">
-                                        <span class="input-group-text">$</span>
+                                        <span class="input-group-text">৳</span>
                                         <input asp-for="PurchasePricePerUnit" class="form-control" type="number" step="0.01" min="0.01" id="purchasePriceInput" placeholder="0.00" />
                                     </div>
                                     <span asp-validation-for="PurchasePricePerUnit" class="text-danger small"></span>
@@ -261,7 +270,7 @@
                                 <div class="col-md-4">
                                     <label asp-for="SellingPricePerUnit" class="form-label"></label>
                                     <div class="input-group">
-                                        <span class="input-group-text">$</span>
+                                        <span class="input-group-text">৳</span>
                                         <input asp-for="SellingPricePerUnit" class="form-control" type="number" step="0.01" min="0.01" id="sellingPriceInput" placeholder="0.00" />
                                     </div>
                                     <span asp-validation-for="SellingPricePerUnit" class="text-danger small"></span>
@@ -275,9 +284,9 @@
                             </div>
 
                             <div class="be-totals" aria-live="polite">
-                                <div class="be-total"><span>Lot cost</span><strong id="lotCost">$0.00</strong></div>
-                                <div class="be-total"><span>Expected revenue</span><strong id="lotRevenue">$0.00</strong></div>
-                                <div class="be-total"><span>Expected profit</span><strong id="lotProfit">$0.00</strong></div>
+                                <div class="be-total"><span>Lot cost</span><strong id="lotCost">৳ 0.00</strong></div>
+                                <div class="be-total"><span>Expected revenue</span><strong id="lotRevenue">৳ 0.00</strong></div>
+                                <div class="be-total"><span>Expected profit</span><strong id="lotProfit">৳ 0.00</strong></div>
                             </div>
                         </div>
                     </div>
@@ -364,7 +373,7 @@
             const profit = document.getElementById('lotProfit');
             if (!qty || !buy || !sell) return;
 
-            const fmt = n => '$' + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const fmt = n => '৳' + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
             function update() {
                 const q = parseFloat(qty.value) || 0;

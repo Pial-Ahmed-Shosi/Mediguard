@@ -1,0 +1,244 @@
+@model MediGuard.Models.ViewModels.CartViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+
+@{
+    ViewData["Title"] = "Your Cart";
+    var tokens = Antiforgery.GetAndStoreTokens(Context);
+    var hasStockIssue = Model.HasUnavailableItems;
+    var checkoutError = TempData["CartError"] as string;
+    var cartNotice = TempData["CartNotice"] as string;
+}
+
+<style>
+    .cart-page .cart-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .cart-page .cart-line img {
+        width: 64px;
+        height: 64px;
+        object-fit: contain;
+        background: #f6faf7;
+        border-radius: 8px;
+        border: 1px solid #eef3ef;
+    }
+
+    .cart-page .cart-qty {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid #dfe7e6;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    .cart-page .cart-qty button {
+        width: 30px;
+        height: 32px;
+        border: 0;
+        background: #f3f7f5;
+        cursor: pointer;
+        font-weight: 700;
+        color: #14532d;
+    }
+
+    .cart-page .cart-qty button:hover {
+        background: #dcf0e4;
+    }
+
+    .cart-page .cart-qty input {
+        width: 52px;
+        height: 32px;
+        border: 0;
+        text-align: center;
+        font-weight: 600;
+    }
+
+    .cart-page .cart-summary dl {
+        margin: 0;
+    }
+
+    .cart-page .cart-summary dd {
+        font-weight: 700;
+        color: #14532d;
+    }
+</style>
+
+<div class="container py-4 cart-page">
+    <input type="hidden" id="cartCurrency" value="৳" />
+
+    @if (!string.IsNullOrWhiteSpace(cartNotice))
+    {
+        <div class="alert alert-success d-flex gap-2 align-items-start">
+            <i class="bi bi-check-circle-fill mt-1"></i>
+            <div>@cartNotice</div>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(checkoutError))
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+            <div>@checkoutError</div>
+        </div>
+    }
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h1 class="h3 mb-1"><i class="bi bi-cart3 me-2 text-teal"></i>Your cart</h1>
+            @if (!Model.IsEmpty)
+            {
+                <div class="text-muted small">
+                    <i class="bi bi-shop me-1"></i>
+                    @Model.PharmacyName
+                    @if (!string.IsNullOrWhiteSpace(Model.PharmacyAddress))
+                    {
+                        <span class="ms-1">&#183; @Model.PharmacyAddress</span>
+                    }
+                </div>
+            }
+        </div>
+        @if (!Model.IsEmpty)
+        {
+            <a class="btn btn-teal-outline btn-sm" href="/Storefront"><i class="bi bi-plus-lg me-1"></i>Keep shopping</a>
+        }
+    </div>
+
+    @if (Model.IsEmpty)
+    {
+        <div class="cart-card text-center py-5">
+            <i class="bi bi-cart-x fs-1 text-muted"></i>
+            <h2 class="h5 mt-3">Your cart is empty</h2>
+            <p class="text-muted small mb-4">Search for a medicine, a pharmacy or your area to find what you need.</p>
+            <a class="btn btn-teal-solid px-4" href="/Storefront"><i class="bi bi-search me-2"></i>Find medicines</a>
+        </div>
+    }
+    else
+    {
+        <div class="row g-4">
+            <div class="col-lg-8">
+                <div class="cart-card p-3">
+                    @if (hasStockIssue)
+                    {
+                        <div class="alert alert-warning small d-flex gap-2 align-items-start">
+                            <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+                            <div>Some items are no longer available in the quantity you chose. Reduce the quantity or remove them.</div>
+                        </div>
+                    }
+
+                    @foreach (var line in Model.Lines)
+                    {
+                        var maxQty = Math.Min(line.AvailableStock, 20);
+                        <div class="cart-line d-flex gap-3 align-items-center py-3 border-bottom"
+                             data-line-id="@line.LineId">
+                            <div class="flex-shrink-0">
+                                @if (!string.IsNullOrWhiteSpace(line.ImageUrl))
+                                {
+                                    <img src="@line.ImageUrl" alt="@line.MedicineName" />
+                                }
+                                else
+                                {
+                                    <img src="data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" alt="" />
+                                }
+                            </div>
+
+                            <div class="flex-grow-1">
+                                <div class="fw-semibold">
+                                    @line.MedicineName
+                                    @if (line.RequiresPrescription)
+                                    {
+                                        <span class="badge text-bg-danger ms-1" title="Prescription required">Rx</span>
+                                    }
+                                </div>
+                                <div class="text-muted small">
+                                    @if (!string.IsNullOrWhiteSpace(line.GenericName))
+                                    {
+                                        <span>@line.GenericName</span>
+                                        <span class="mx-1">&#183;</span>
+                                    }
+                                    <span>@line.PharmacyName</span>
+                                </div>
+                                <div class="small text-muted">৳ @line.UnitPrice.ToString("N2") per unit &#183; @line.AvailableStock in stock</div>
+                            </div>
+
+                            <div class="cart-qty" role="group" aria-label="Quantity for @line.MedicineName">
+                                <button type="button" data-cart-action="decrease" data-line="@line.LineId"
+                                        data-max="@maxQty" data-unit-price="@line.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        aria-label="Decrease quantity">&minus;</button>
+                                <input class="cart-qty-input" type="number" min="1" max="@maxQty" value="@line.Quantity"
+                                       data-max="@maxQty" aria-label="Quantity" />
+                                <button type="button" data-cart-action="increase" data-line="@line.LineId"
+                                        data-max="@maxQty" data-unit-price="@line.UnitPrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                        aria-label="Increase quantity">+</button>
+                            </div>
+
+                            <div class="cart-line-total fw-bold text-nowrap" style="width:6.5rem;text-align:right;">
+                                ৳ @line.LineTotal.ToString("N2")
+                            </div>
+
+                            <button type="button" class="btn btn-sm btn-light text-danger"
+                                    data-cart-action="remove" data-line="@line.LineId"
+                                    aria-label="Remove @line.MedicineName">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        </div>
+                    }
+
+                    <div class="d-flex justify-content-between align-items-center pt-3">
+                        <button type="button" class="btn btn-sm btn-link text-danger text-decoration-none" data-cart-action="clear">
+                            <i class="bi bi-trash me-1"></i>Empty cart
+                        </button>
+                        <span class="text-muted small">@Model.ItemCount unit(s) total</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="cart-card cart-summary p-3 position-sticky" style="top:1rem;">
+                    <h2 class="h6 mb-3">Order summary</h2>
+                    <dl class="d-flex justify-content-between mb-2">
+                        <dt class="text-muted small fw-normal">Subtotal</dt>
+                        <dd id="cartSubtotal" class="mb-0 small">৳ @Model.Subtotal.ToString("N2")</dd>
+                    </dl>
+                    <dl class="d-flex justify-content-between mb-2">
+                        <dt class="text-muted small fw-normal">Delivery</dt>
+                        <dd id="cartDelivery" class="mb-0 small">
+                            @if (Model.DeliveryFee == 0)
+                            {
+                                <text>Free</text>
+                            }
+                            else
+                            {
+                                <text>৳ @Model.DeliveryFee.ToString("N2")</text>
+                            }
+                        </dd>
+                    </dl>
+                    <dl class="d-flex justify-content-between border-top pt-2 mb-3">
+                        <dt class="fw-semibold">Total</dt>
+                        <dd id="cartTotal" class="mb-0">৳ @Model.Total.ToString("N2")</dd>
+                    </dl>
+
+                    @if (Model.ContainsPrescriptionMedicines)
+                    {
+                        <div class="alert alert-warning small py-2">
+                            <i class="bi bi-file-earmark-medical me-1"></i>
+                            This order contains prescription medicines. You will be asked to upload a valid prescription.
+                        </div>
+                    }
+
+                    <form method="post" action="/Checkout/PlaceOrder">
+                        <input type="hidden" name="__RequestVerificationToken" value="@tokens.RequestToken" />
+                        <button type="submit" class="btn btn-teal-solid w-100" @(hasStockIssue ? "disabled" : "")>
+                            <i class="bi bi-bag-check me-2"></i>Proceed to checkout
+                        </button>
+                    </form>
+                    <p class="text-muted small mt-2 mb-0">
+                        Pay by cash on delivery, bKash, Nagad, Rocket or card.
+                    </p>
+                </div>
+            </div>
+        </div>
+    }
+</div>

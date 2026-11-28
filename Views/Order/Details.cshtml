@@ -1,0 +1,400 @@
+@model MediGuard.Models.ViewModels.OrderTrackingViewModel
+@using MediGuard.Models.ViewModels
+@{
+    ViewData["Title"] = "Order " + Model.OrderNumber;
+    var notice = TempData["OrderNotice"] as string;
+    var error = TempData["OrderError"] as string;
+
+    string RxLabel(string? status) => (status ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "APPROVED" => "Approved",
+        "REJECTED" => "Rejected",
+        "PENDING" => "Under review",
+        _ => "Not submitted",
+    };
+
+    string RxBadge(string? status) => (status ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "APPROVED" => "text-bg-success",
+        "REJECTED" => "text-bg-danger",
+        _ => "text-bg-warning",
+    };
+
+    string RiderStage(string? status) => (status ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "PENDING" => "waiting for a rider",
+        "ASSIGNED" => "rider assigned",
+        "PICKED_UP" => "parcel collected",
+        "IN_TRANSIT" => "on the way to you",
+        "DELIVERED" => "delivered",
+        "CANCELLED" => "cancelled",
+        _ => "not started",
+    };
+}
+
+<style>
+    .track-page .track-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .track-page .track-steps {
+        position: relative;
+    }
+
+        .track-page .track-steps::before {
+            content: '';
+            position: absolute;
+            top: 17px;
+            left: 11%;
+            right: 11%;
+            height: 2px;
+            background: #e3e9e6;
+        }
+
+    .track-page .rider-avatar {
+        width: 52px;
+        height: 52px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: #f3f7f5;
+        border: 1px solid #e6efe9;
+    }
+
+    .track-page .dl-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: .4rem;
+    }
+
+        .track-page .dl-row dt {
+            color: #6c757d;
+            font-weight: 400;
+            font-size: .875rem;
+        }
+
+        .track-page .dl-row dd {
+            font-weight: 600;
+            font-size: .875rem;
+            text-align: right;
+            margin: 0;
+        }
+</style>
+
+<div class="container py-4 track-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <a class="text-teal text-decoration-none small" href="/Order"><i class="bi bi-arrow-left me-1"></i>Back to my orders</a>
+            <h1 class="h3 mb-1 mt-1">Order #@Model.OrderNumber</h1>
+            <div class="text-muted small">
+                <i class="bi bi-shop me-1"></i>@Model.PharmacyName
+                @if (!string.IsNullOrWhiteSpace(Model.PharmacyAddress))
+                {
+                    <span class="ms-1">&#183; @Model.PharmacyAddress</span>
+                }
+                <span class="ms-1">&#183; Placed @Model.PlacedText</span>
+            </div>
+        </div>
+        <div class="text-end">
+            <span class="badge @Model.StatusBadge fs-6">@Model.StatusLabel</span>
+            @if (Model.PayOnDelivery)
+            {
+                <div class="badge text-bg-warning mt-2">Pay @OrderPresentation.Money(Model.TotalAmount) on delivery</div>
+            }
+            else if (Model.IsPaid)
+            {
+                <div class="badge text-bg-success mt-2">Paid &#183; @OrderPresentation.PaymentLabel(Model.PaymentMethod)</div>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(notice))
+    {
+        <div class="alert alert-success d-flex gap-2 align-items-start">
+            <i class="bi bi-check-circle-fill mt-1"></i>
+            <div>@notice</div>
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+            <div>@error</div>
+        </div>
+    }
+    @if (Model.IsCancelled)
+    {
+        <div class="alert alert-secondary d-flex gap-2 align-items-start">
+            <i class="bi bi-slash-circle mt-1"></i>
+            <div>This order was cancelled. Any stock it reserved is back on the shelf - you can re-order the same items from your order list.</div>
+        </div>
+    }
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="track-card p-4 mb-4">
+                <h2 class="h6 mb-4"><i class="bi bi-signpost-split me-2 text-teal"></i>Order progress</h2>
+                <div class="track-steps">
+                    <div class="row">
+                        @foreach (var step in Model.Steps)
+                        {
+                            var css = step.Current ? "mg-progress-step current" : step.Done ? "mg-progress-step done" : "mg-progress-step";
+                            <div class="col text-center">
+                                <div class="@css">
+                                    <div class="step-dot">
+                                        @if (step.Done)
+                                        {
+                                            <i class="bi bi-check-lg"></i>
+                                        }
+                                        else if (step.Current)
+                                        {
+                                            <i class="bi bi-circle-fill" style="font-size:.5rem;"></i>
+                                        }
+                                        else
+                                        {
+                                            <i class="bi bi-dash"></i>
+                                        }
+                                    </div>
+                                    <strong class="small">@step.Title</strong>
+                                    <small>@step.Caption</small>
+                                    @if (!string.IsNullOrWhiteSpace(step.TimeText))
+                                    {
+                                        <small class="text-muted">@step.TimeText</small>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="track-card p-3 mb-4">
+                <h2 class="h6 px-1 pt-1 mb-3"><i class="bi bi-capsule me-2 text-teal"></i>Items in this order</h2>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead class="small text-muted">
+                            <tr>
+                                <th scope="col">Medicine</th>
+                                <th scope="col" class="text-center">Qty</th>
+                                <th scope="col" class="text-end">Unit price</th>
+                                <th scope="col" class="text-end">Line total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model.Items)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">
+                                            @item.MedicineName
+                                            @if (item.RequiresPrescription)
+                                            {
+                                                <span class="badge text-bg-danger ms-1" title="Prescription required">Rx</span>
+                                            }
+                                        </div>
+                                        <div class="text-muted small">
+                                            @if (!string.IsNullOrWhiteSpace(item.GenericName))
+                                            {
+                                                <span>@item.GenericName</span>
+                                            }
+                                            @if (!string.IsNullOrWhiteSpace(item.Unit))
+                                            {
+                                                <span class="ms-1">&#183; @item.Unit</span>
+                                            }
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(item.BatchNumber))
+                                        {
+                                            <div class="text-muted small">Lot @item.BatchNumber</div>
+                                        }
+                                    </td>
+                                    <td class="text-center">@item.Quantity</td>
+                                    <td class="text-end">@OrderPresentation.Money(item.UnitPrice)</td>
+                                    <td class="text-end fw-bold">@OrderPresentation.Money(item.LineTotal)</td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="3" class="text-muted small">Subtotal</td>
+                                <td class="text-end">@OrderPresentation.Money(Model.Subtotal)</td>
+                            </tr>
+                            <tr>
+                                <td colspan="3" class="text-muted small">Delivery</td>
+                                <td class="text-end">
+                                    @if (Model.DeliveryFee == 0)
+                                    {
+                                        <text>Free</text>
+                                    }
+                                    else
+                                    {
+                                        <text>@OrderPresentation.Money(Model.DeliveryFee)</text>
+                                    }
+                                </td>
+                            </tr>
+                            <tr>
+                                <td colspan="3" class="fw-semibold">Total</td>
+                                <td class="text-end fw-bold">@OrderPresentation.Money(Model.TotalAmount)</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+
+            @if (Model.RequiresPrescription)
+            {
+                <div class="track-card p-3 mb-4">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <h2 class="h6 mb-1"><i class="bi bi-file-earmark-medical me-2 text-teal"></i>Prescription</h2>
+                            <div class="text-muted small">A pharmacist must approve the prescription before the pharmacy can prepare this order.</div>
+                        </div>
+                        <span class="badge @RxBadge(Model.PrescriptionStatus)">@RxLabel(Model.PrescriptionStatus)</span>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(Model.PrescriptionNote))
+                    {
+                        <div class="alert alert-light border small mt-3 mb-0">
+                            <i class="bi bi-chat-left-text me-1"></i>Pharmacist note: @Model.PrescriptionNote
+                        </div>
+                    }
+                    <div class="mt-3">
+                        <a class="btn btn-teal-outline btn-sm" href="/Prescription/MyPrescriptions">
+                            <i class="bi bi-upload me-1"></i>Upload or manage prescriptions
+                        </a>
+                        @if (!string.IsNullOrWhiteSpace(Model.PrescriptionFileUrl))
+                        {
+                            <a class="btn btn-sm btn-light border" href="@Model.PrescriptionFileUrl" target="_blank" rel="noopener">
+                                <i class="bi bi-file-earmark me-1"></i>View submitted copy
+                            </a>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (Model.HasRider)
+            {
+                <div class="track-card p-3 mb-4">
+                    <h2 class="h6 mb-3"><i class="bi bi-bicycle me-2 text-teal"></i>Your rider</h2>
+                    <div class="d-flex gap-3 align-items-center flex-wrap">
+                        <div class="flex-shrink-0 text-center">
+                            @if (!string.IsNullOrWhiteSpace(Model.RiderPhotoUrl))
+                            {
+                                <img class="rider-avatar" src="@Model.RiderPhotoUrl" alt="@Model.RiderName" />
+                            }
+                            else
+                            {
+                                <div class="rider-avatar d-flex align-items-center justify-content-center">
+                                    <i class="bi bi-person-fill text-muted fs-4"></i>
+                                </div>
+                            }
+                            <div class="small text-muted mt-1">Rider</div>
+                        </div>
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold">@Model.RiderName</div>
+                            <div class="text-muted small">
+                                @if (!string.IsNullOrWhiteSpace(Model.RiderAssignedText))
+                                {
+                                    <span>Assigned @Model.RiderAssignedText</span>
+                                }
+                                <span class="ms-1">&#183; Rider @RiderStage(Model.DeliveryStatus)</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(Model.ShippingAddress))
+                            {
+                                <div class="small mt-1"><i class="bi bi-geo-alt me-1"></i>@Model.ShippingAddress</div>
+                            }
+                        </div>
+                        <div class="d-flex gap-2">
+                            @if (!string.IsNullOrWhiteSpace(Model.RiderPhone))
+                            {
+                                <a class="btn btn-teal-solid btn-sm" href="tel:@Model.RiderPhone">
+                                    <i class="bi bi-telephone me-1"></i>Call
+                                </a>
+                                <a class="btn btn-teal-outline btn-sm" href="sms:@Model.RiderPhone">
+                                    <i class="bi bi-chat-dots me-1"></i>Text
+                                </a>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="col-lg-4">
+            <div class="track-card p-3 position-sticky" style="top:1rem;">
+                <h2 class="h6 mb-3">Need help?</h2>
+                <dl class="mb-3">
+                    <div class="dl-row">
+                        <dt>Fulfilment</dt>
+                        <dd>@(Model.IsHomeDelivery ? "Home delivery" : "Pharmacy pickup")</dd>
+                    </div>
+                    <div class="dl-row">
+                        <dt>Payment</dt>
+                        <dd>@OrderPresentation.PaymentLabel(Model.PaymentMethod)</dd>
+                    </div>
+                    <div class="dl-row">
+                        <dt>Payment status</dt>
+                        <dd>@(string.IsNullOrWhiteSpace(Model.PaymentStatus) ? "-" : Model.PaymentStatus)</dd>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(Model.TransactionReference))
+                    {
+                        <div class="dl-row">
+                            <dt>Reference</dt>
+                            <dd class="text-break">@Model.TransactionReference</dd>
+                        </div>
+                    }
+                </dl>
+
+                @if (Model.IsHomeDelivery && !string.IsNullOrWhiteSpace(Model.Instructions))
+                {
+                    <div class="alert alert-light border small">
+                        <i class="bi bi-info-circle me-1"></i>@Model.Instructions
+                    </div>
+                }
+
+                <div class="d-grid gap-2">
+                    <a class="btn btn-teal-solid" href="/Order/Invoice/@Model.OrderId">
+                        <i class="bi bi-receipt me-1"></i>View invoice
+                    </a>
+                    <form method="post" action="/Order/ReOrder/@Model.OrderId">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-teal-outline w-100">
+                            <i class="bi bi-arrow-repeat me-1"></i>Order these again
+                        </button>
+                    </form>
+                    @if (!string.IsNullOrWhiteSpace(Model.PharmacyPhone))
+                    {
+                        <a class="btn btn-sm btn-light border" href="tel:@Model.PharmacyPhone">
+                            <i class="bi bi-telephone me-1"></i>Call @Model.PharmacyName
+                        </a>
+                    }
+                    @if (Model.CanCancel)
+                    {
+                        <form method="post" action="/Order/Cancel/@Model.OrderId"
+                              onsubmit="return confirm('Cancel order #@Model.OrderNumber? Reserved stock goes back on the shelf.');">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-link text-danger text-decoration-none">
+                                <i class="bi bi-x-circle me-1"></i>Cancel this order
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (!Model.IsCancelled && OrderPresentation.IsOpen(Model.Status))
+{
+    <script>
+        (function () {
+            var reloadAfterMs = 45000;
+            var timer = window.setTimeout(function () { window.location.reload(); }, reloadAfterMs);
+            document.addEventListener("visibilitychange", function () {
+                if (document.hidden) { window.clearTimeout(timer); }
+                else { timer = window.setTimeout(function () { window.location.reload(); }, 5000); }
+            });
+        })();
+    </script>
+}

@@ -1,7 +1,8 @@
-@model MediGuard.Models.ViewModels.StaffPagedListViewModel
+﻿@model MediGuard.Models.ViewModels.StaffPagedListViewModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @{
     ViewData["Title"] = "Staff Management";
-    var staffCount = Model.Users?.Count ?? 0;
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
 
 <style>
@@ -125,12 +126,15 @@
         <div>
             <h2 class="h3 mb-2">Staff &amp; Delivery Management</h2>
             <p class="mb-3">Manage your pharmacy team, assign roles and keep delivery staff up to date.</p>
-            <span class="mg-count"><i class="bi bi-people-fill me-2"></i>@staffCount team members</span>
+            <span class="mg-count"><i class="bi bi-people-fill me-2"></i>@Model.TotalItems team members@(Model.IsPlatformScope ? " across all branches" : "")</span>
         </div>
         <div>
-            <button class="btn btn-light shadow-sm" type="button" data-bs-toggle="offcanvas" data-bs-target="#addStaffOffcanvas">
-                <i class="bi bi-person-plus-fill me-2"></i>Add new employee
-            </button>
+            @if (!Model.IsPlatformScope)
+            {
+                <button class="btn btn-light shadow-sm" type="button" data-bs-toggle="offcanvas" data-bs-target="#addStaffOffcanvas">
+                    <i class="bi bi-person-plus-fill me-2"></i>Add new employee
+                </button>
+            }
         </div>
     </div>
 
@@ -139,16 +143,18 @@
         <div class="p-3 row g-3 align-items-center">
             <div class="col-lg-8">
                 <ul class="nav nav-pills" id="roleFilterTabs">
-                    <li class="nav-item"><button class="nav-link active" data-role="All"><i class="bi bi-grid-fill me-2"></i>All staff</button></li>
-                    <li class="nav-item"><button class="nav-link" data-role="Pharmacy Manager"><i class="bi bi-capsule me-2"></i>Pharmacy managers</button></li>
-                    <li class="nav-item"><button class="nav-link" data-role="Deliveryman"><i class="bi bi-bicycle me-2"></i>Deliverymen</button></li>
-                    <li class="nav-item"><button class="nav-link" data-status="Inactive"><i class="bi bi-person-dash me-2"></i>Inactive</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link active" data-role="All"><i class="bi bi-grid-fill me-2"></i>All staff</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-role="Pharmacy Manager"><i class="bi bi-capsule me-2"></i>Pharmacy managers</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-role="Pharmacist"><i class="bi bi-heart-pulse me-2"></i>Pharmacists</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-role="Cashier"><i class="bi bi-cash-coin me-2"></i>Cashiers</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-role="Deliveryman"><i class="bi bi-bicycle me-2"></i>Deliverymen</button></li>
+                    <li class="nav-item"><button type="button" class="nav-link" data-status="Inactive"><i class="bi bi-person-dash me-2"></i>Inactive</button></li>
                 </ul>
             </div>
             <div class="col-lg-4">
                 <div class="input-group mg-search">
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
-                    <input type="text" id="userSearchInput" class="form-control" placeholder="Search by name or email" aria-label="Search staff">
+                    <input type="text" id="userSearchInput" class="form-control" placeholder="Search by name, email or phone" aria-label="Search staff">
                 </div>
             </div>
         </div>
@@ -156,8 +162,16 @@
 
     <!-- AJAX Table Container -->
     <div id="userTableContainer" class="shadow-sm">
-        @await Html.PartialAsync("_UserListTable", Model.Users)
+        @await Html.PartialAsync("_UserListTable", Model)
     </div>
+
+    <nav id="userPagination" class="mt-3 d-none" aria-label="Staff pages">
+        <ul class="pagination pagination-sm justify-content-center mb-0">
+            <li class="page-item"><button type="button" class="page-link" id="userPrevPage">Previous</button></li>
+            <li class="page-item disabled"><span class="page-link" id="userPageLabel">Page 1</span></li>
+            <li class="page-item"><button type="button" class="page-link" id="userNextPage">Next</button></li>
+        </ul>
+    </nav>
 </div>
 
 <!-- Offcanvas: Add Staff (Ticket 4) -->
@@ -173,40 +187,43 @@
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button> 
     </div>
     <div class="offcanvas-body">
-        <form id="addStaffForm" asp-action="AddStaff" method="post">
-            @Html.AntiForgeryToken()
+        <form id="addStaffForm">
             <div class="mb-3">
-                <label for="staffFullName" class="mg-label">Full name</label>
-                <input id="staffFullName" name="FullName" class="form-control mg-field" placeholder="e.g. Rahim Uddin" required />
+                <label class="mg-label" for="staffFullName">Full name</label>
+                <input type="text" id="staffFullName" name="FullName" class="form-control mg-field" placeholder="e.g. Rahim Uddin" maxlength="150" required />
             </div>
             <div class="mb-3">
-                <label for="staffEmail" class="mg-label">Email</label>
-                <input id="staffEmail" name="Email" type="email" class="form-control mg-field" placeholder="name@pharmacy.com" required />
+                <label class="mg-label" for="staffEmail">Email</label>
+                <input type="email" id="staffEmail" name="Email" class="form-control mg-field" placeholder="name@pharmacy.com" required />
             </div>
             <div class="mb-3">
-                <label for="staffRole" class="mg-label">Role</label>
+                <label class="mg-label" for="staffPassword">Password</label>
+                <input type="password" id="staffPassword" name="Password" class="form-control mg-field" placeholder="Min. 6 characters, at least one number" required autocomplete="new-password" />
+            </div>
+            <div class="mb-3">
+                <label class="mg-label" for="staffRole">Role</label>
                 <select id="staffRole" name="Role" class="form-select mg-field">
-                    <option value="Staff">General Staff</option>
-                    <option value="Pharmacy Manager">Pharmacy Manager</option>
                     <option value="Pharmacist">Pharmacist</option>
                     <option value="Cashier">Cashier</option>
                     <option value="Deliveryman">Deliveryman</option>
                 </select>
             </div>
             <div class="mb-4">
-                <label for="staffPhone" class="mg-label">Phone</label>
-                <input id="staffPhone" name="Phone" class="form-control mg-field" placeholder="+880 1XXX-XXXXXX" /> 
+                <label class="mg-label" for="staffPhone">Phone</label>
+                <input type="tel" id="staffPhone" name="Phone" class="form-control mg-field" placeholder="+880 1XXX-XXXXXX" />
             </div>
-            <button type="submit" class="btn btn-mg w-100">
+            <div id="staffFormFeedback" class="alert d-none py-2 small" role="alert"></div>
+            <button type="submit" class="btn btn-mg w-100" id="btnSaveStaff">
                 <i class="bi bi-check2-circle me-2"></i>Save employee
             </button>
         </form>
     </div>
 </div>
 
-<!-- Render Permission Modal (Ticket 5) -->
-<partial name="_RoleAssignmentModal" model="new MediGuard.Models.ViewModels.RoleAssignmentViewModel()" />
+<!-- Render Permission Modal -->
+<partial name="_RoleAssignmentModal" />
 
 @section Scripts {
-    <script src="~/js/user-management.js"></script>
+    <script>window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN = '@antiforgeryToken';</script>
+    <script src="~/js/user-management.js" asp-append-version="true"></script>
 }

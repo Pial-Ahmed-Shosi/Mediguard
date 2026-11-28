@@ -1,44 +1,41 @@
-﻿namespace MediGuard.Models.ViewModels
+namespace MediGuard.Models.ViewModels
 {
+    /// <summary>
+    /// One dashboard metric. Values are pre-formatted here because currency and count
+    /// metrics render differently, and the KPI set differs per role.
+    /// </summary>
+    public class DashboardKpi
+    {
+        public string Label { get; init; } = string.Empty;
+        public string Value { get; init; } = string.Empty;
+        public string Icon { get; init; } = "bi-graph-up";
+
+        /// <summary>neutral | success | warning | danger</summary>
+        public string Tone { get; init; } = "neutral";
+
+        /// <summary>Where the metric drills into; null renders a non-clickable tile.</summary>
+        public string? Url { get; init; }
+
+        public static string Bdt(decimal amount) => "৳ " + amount.ToString("N2");
+    }
+
     public class DashboardSummaryViewModel
     {
         public string FullName { get; set; } = string.Empty;
         public string RoleName { get; set; } = string.Empty;
         public string PharmacyName { get; set; } = string.Empty;
+        public Guid? PharmacyId { get; set; }
+        public string? ProfilePhotoUrl { get; set; }
 
-        // Sales & Stock metrics
-        public decimal TodaySalesTotal { get; set; }
-        public int LowStockCount { get; set; }
-        public int ExpiringBatchesCount { get; set; }
-        public int OutOfStockCount { get; set; }
+        /// <summary>True when the metrics are scoped to one branch rather than a single customer.</summary>
+        public bool IsBranchScoped { get; set; }
 
-        // Order metrics
-        public int PendingOrders { get; set; }
-        public int PendingDeliveries { get; set; }
-        public int CompletedToday { get; set; }
-        public int CancelledDeliveries { get; set; }
+        public IReadOnlyList<DashboardKpi> Kpis { get; set; } = Array.Empty<DashboardKpi>();
 
-        // Deliveryman metrics
-        public int ActiveDeliverymen { get; set; }
-
-        // Prescription metrics
-        public int PendingPrescriptions { get; set; }
-
-        // Dashboard stats for counting
-        public decimal TotalSalesToday { get; set; }
-        public int LowStockBatchesCount { get; set; }
-        public int PendingOrdersCount { get; set; }
-        public int ActiveDeliverymenCount { get; set; }
-        public int AssignedPendingOrdersCount { get; set; }
-        public int CompletedOrdersTodayCount { get; set; }
-        public int CancelledOrdersCount { get; set; }
-        public int PendingPrescriptionsCount { get; set; }
-
-        // Existing properties
-        public decimal DailyDrawerTotal { get; set; }
-        public int ActiveCartItems { get; set; }
-        public int PendingPickups { get; set; }
-        public int ActiveOrdersInTransit { get; set; }
-        public string UploadedPrescriptionStatus { get; set; } = "No Active Submissions";
+        /// <summary>
+        /// Rider workspace payload. Only populated for the Deliveryman role, which renders the
+        /// dedicated dispatch board instead of the generic quick-action grid.
+        /// </summary>
+        public RiderDashboardViewModel? Rider { get; set; }
     }
 }

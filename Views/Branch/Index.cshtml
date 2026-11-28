@@ -1,0 +1,61 @@
+@model MediGuard.Models.ViewModels.BranchStateViewModel
+@{
+    ViewData["Title"] = "Branch trading state";
+}
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3 class="fw-bold mb-1 text-teal"><i class="bi bi-shop me-2"></i>Branch trading state</h3>
+            <p class="text-muted mb-0">@Model.PharmacyName · @Model.FullAddress</p>
+        </div>
+        <a class="btn btn-teal-outline" asp-controller="Dashboard" asp-action="Index">
+            <i class="bi bi-speedometer2 me-1"></i>Back to dashboard
+        </a>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0 pt-4 px-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-toggle2-on me-2 text-teal"></i>Open or close this branch</h6>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    @await Component.InvokeAsync("BranchOpenStatus")
+
+                    <hr class="my-4" />
+
+                    <ul class="small text-muted mb-0 ps-3">
+                        <li>Closed means the branch stops taking new online orders. Baskets are kept, so customers can order once you reopen.</li>
+                        <li>The medicines, categories and staff lists are untouched.</li>
+                        <li>Counter sales are not blocked by this switch — use it for trading hours, not for closing the till.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm sticky-top" style="top: 90px;">
+                <div class="card-header bg-white border-0 pt-4 px-4">
+                    <h6 class="fw-bold mb-0"><i class="bi bi-box-seam me-2 text-teal"></i>Branch stock alerts</h6>
+                </div>
+                <div class="card-body px-4 pb-4">
+                    <div class="d-flex flex-column gap-2">
+                        <a class="btn btn-teal-outline" asp-controller="Inventory" asp-action="Index" asp-route-view="low">
+                            <i class="bi bi-exclamation-triangle me-1"></i>Low stock batches
+                        </a>
+                        <a class="btn btn-teal-outline" asp-controller="Inventory" asp-action="Index" asp-route-view="expiring">
+                            <i class="bi bi-calendar-x me-1"></i>Batches expiring soon
+                        </a>
+                        <a class="btn btn-teal-outline" asp-controller="Inventory" asp-action="Index" asp-route-view="expired">
+                            <i class="bi bi-calendar-minus me-1"></i>Expired batches
+                        </a>
+                        <a class="btn btn-teal-solid" asp-controller="Notification" asp-action="BranchAlerts">
+                            <i class="bi bi-bell me-1"></i>Alert feed
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

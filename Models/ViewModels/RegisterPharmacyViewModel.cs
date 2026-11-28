@@ -6,6 +6,7 @@ namespace MediGuard.Models.ViewModels
     {
         // --- Pharmacy / Organisation Details ---
         [Required(ErrorMessage = "Pharmacy / Organisation name is required.")]
+        [StringLength(255, ErrorMessage = "Pharmacy name cannot exceed 255 characters.")]
         [Display(Name = "Pharmacy / Organisation Name")]
         public string PharmacyName { get; set; } = string.Empty;
 
@@ -17,6 +18,7 @@ namespace MediGuard.Models.ViewModels
         }
 
         [Required(ErrorMessage = "Pharmacy domain is required.")]
+        [StringLength(100, ErrorMessage = "Pharmacy domain cannot exceed 100 characters.")]
         [Display(Name = "Pharmacy Domain (e.g., citypharmacy.com)")]
         public string PharmacyDomain { get; set; } = string.Empty;
 
@@ -28,6 +30,7 @@ namespace MediGuard.Models.ViewModels
         }
 
         [Required(ErrorMessage ="License number is required.")]
+        [StringLength(100, ErrorMessage = "License number cannot exceed 100 characters.")]
         [Display(Name = "License Number")]
         public string LicenseNumber { get; set; } = string.Empty;
 
@@ -43,6 +46,7 @@ namespace MediGuard.Models.ViewModels
         }
 
         [Required(ErrorMessage = "City is required.")]
+        [StringLength(100, ErrorMessage = "City cannot exceed 100 characters.")]
         public string City { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Tax ID is required.")]
@@ -100,9 +104,9 @@ namespace MediGuard.Models.ViewModels
 
         [Required(ErrorMessage = "Password is required.")]
         [DataType(DataType.Password)]
-        [StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be at least 8 characters long.")]
-        [RegularExpression(@"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\da-zA-Z]).{8,}$",
-            ErrorMessage = "Password must contain at least one uppercase, one lowercase, one number, and one special symbol.")]
+        [MinLength(6, ErrorMessage = "Password must be at least 6 characters.")]
+        [RegularExpression(@"^(?=.*\d).{6,}$",
+            ErrorMessage = "Password must contain at least one number.")]
         public string Password { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Confirm Password is required.")]

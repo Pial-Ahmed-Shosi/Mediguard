@@ -1,0 +1,292 @@
+@model MediGuard.Models.ViewModels.RiderDashboardViewModel
+@{
+    var memberSince = Model.MemberSince.ToString("MMM yyyy");
+
+    var branchLine = string.Join(" · ", new[] { Model.PharmacyName, Model.PharmacyCity }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    var fullBranch = string.Join(", ", new[] { Model.PharmacyAddress, Model.PharmacyCity }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
+}
+
+<div class="rp">
+    <div class="rp-shell">
+
+        <!-- ================= PORTAL RAIL ================= -->
+        <aside class="rp-rail" aria-label="Delivery portal">
+            <span class="rp-rail-label">Delivery portal</span>
+
+            <button type="button" class="rp-rail-link is-active" data-rp-tab="workflow">
+                <i class="bi bi-truck"></i>
+                <span>Active Deliveries</span>
+                <span class="rp-rail-count" data-rp-count="active">@Model.ActiveDispatches</span>
+            </button>
+
+            <button type="button" class="rp-rail-link" data-rp-tab="cod">
+                <i class="bi bi-cash-stack"></i>
+                <span>COD Settlement</span>
+            </button>
+
+            <button type="button" class="rp-rail-link" data-rp-tab="history">
+                <i class="bi bi-clock-history"></i>
+                <span>Delivery History</span>
+            </button>
+
+            <span class="rp-rail-label">Settings &amp; profile</span>
+
+            <a class="rp-rail-link" asp-controller="Account" asp-action="UserProfile">
+                <i class="bi bi-person-vcard"></i>
+                <span>Vehicle &amp; Profile</span>
+            </a>
+
+            <button type="button" class="rp-rail-link" data-rp-tab="account">
+                <i class="bi bi-shield-check"></i>
+                <span>Branch &amp; Account</span>
+            </button>
+        </aside>
+
+        <!-- ================= WORKSPACE ================= -->
+        <div class="rp-main">
+
+            <!-- ---------- HERO ---------- -->
+            <section class="rp-hero">
+                <div class="rp-hero-body">
+                    <div class="rp-avatar-wrap">
+                        @if (!string.IsNullOrWhiteSpace(Model.ProfilePhotoUrl))
+                        {
+                            <img class="rp-avatar" src="@Model.ProfilePhotoUrl" alt="@Model.FullName" />
+                        }
+                        else
+                        {
+                            <div class="rp-avatar">@Model.Initials</div>
+                        }
+                        <span class="rp-avatar-badge"><i class="bi bi-patch-check-fill"></i></span>
+                    </div>
+
+                    <div>
+                        <div class="rp-hero-title">
+                            <h1>@Model.FullName</h1>
+                            <span class="rp-pill rp-pill-glass">
+                                <i class="bi bi-bicycle"></i> Delivery Personnel Account
+                            </span>
+                            @if (Model.IsActive)
+                            {
+                                <span class="rp-pill rp-pill-ok">
+                                    <i class="bi bi-check-circle-fill"></i> Active &amp; Verified
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="rp-pill rp-pill-off">
+                                    <i class="bi bi-pause-circle-fill"></i> Suspended
+                                </span>
+                            }
+                        </div>
+
+                        <div class="rp-hero-meta">
+                            @if (!string.IsNullOrWhiteSpace(Model.Email))
+                            {
+                                <span><i class="bi bi-envelope"></i>@Model.Email</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(Model.PhoneNumber))
+                            {
+                                <span><i class="bi bi-telephone"></i>@Model.PhoneNumber</span>
+                            }
+                            <span><i class="bi bi-person-check"></i>Member since <strong>@memberSince</strong></span>
+                            @if (!string.IsNullOrWhiteSpace(branchLine))
+                            {
+                                <span><i class="bi bi-shop"></i>@branchLine</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(Model.PharmacyLicense))
+                            {
+                                <span><i class="bi bi-patch-check"></i>Branch licence <strong>@Model.PharmacyLicense</strong></span>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="rp-hero-actions">
+                    <a class="rp-btn-hero is-glass" asp-controller="Account" asp-action="UserProfile">
+                        <i class="bi bi-pencil-square"></i> Edit profile
+                    </a>
+                    <button type="button" class="rp-btn-hero is-solid" data-rp-tab="cod">
+                        <i class="bi bi-cash-coin"></i> COD cash (@DashboardKpiBdt(Model.CodHeld))
+                    </button>
+                </div>
+            </section>
+
+            <!-- ---------- KPI STRIP ---------- -->
+            <section class="rp-stats" aria-label="Rider counters">
+                <div class="rp-stat">
+                    <span class="rp-stat-icon rp-tint-orange"><i class="bi bi-box-seam"></i></span>
+                    <div class="rp-stat-body">
+                        <div class="rp-stat-value" id="rpStatActive">@Model.ActiveDispatches</div>
+                        <div class="rp-stat-label">Active dispatches</div>
+                    </div>
+                </div>
+
+                <div class="rp-stat">
+                    <span class="rp-stat-icon rp-tint-amber"><i class="bi bi-wallet2"></i></span>
+                    <div class="rp-stat-body">
+                        <div class="rp-stat-value" id="rpStatCod">@DashboardKpiBdt(Model.CodHeld)</div>
+                        <div class="rp-stat-label">COD cash held</div>
+                    </div>
+                </div>
+
+                <div class="rp-stat">
+                    <span class="rp-stat-icon rp-tint-green"><i class="bi bi-check2-circle"></i></span>
+                    <div class="rp-stat-body">
+                        <div class="rp-stat-value" id="rpStatCompleted">@Model.CompletedToday</div>
+                        <div class="rp-stat-label">Completed today</div>
+                    </div>
+                </div>
+
+                <div class="rp-stat">
+                    <span class="rp-stat-icon rp-tint-blue"><i class="bi bi-graph-up-arrow"></i></span>
+                    <div class="rp-stat-body">
+                        <div class="rp-stat-value" id="rpStatCollected">@DashboardKpiBdt(Model.CollectedToday)</div>
+                        <div class="rp-stat-label">Collected today</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ---------- TAB STRIP ---------- -->
+            <nav class="rp-tabs rp-tabs-nav" aria-label="Rider sections">
+                <button type="button" class="rp-tab is-active" data-rp-tab="workflow">
+                    <i class="bi bi-list-check"></i>
+                    <span>Active Deliveries &amp; Workflow (<span data-rp-count="active">@Model.ActiveDispatches</span>)</span>
+                </button>
+                <button type="button" class="rp-tab" data-rp-tab="cod">
+                    <i class="bi bi-wallet2"></i> COD &amp; Cash Settlement
+                </button>
+                <button type="button" class="rp-tab" data-rp-tab="history">
+                    <i class="bi bi-clock-history"></i> Delivery History Log
+                </button>
+                <button type="button" class="rp-tab" data-rp-tab="account">
+                    <i class="bi bi-sliders2"></i> Rider Account &amp; Vehicle
+                </button>
+            </nav>
+
+            <!-- ---------- PANEL: ACTIVE WORKFLOW ---------- -->
+            <section class="rp-panel is-active" data-rp-panel="workflow">
+                <div id="rpActiveList" class="rp-panel-stack">
+                    <div class="rp-skel"></div>
+                    <div class="rp-skel"></div>
+                </div>
+            </section>
+
+            <!-- ---------- PANEL: COD SETTLEMENT ---------- -->
+            <section class="rp-panel" data-rp-panel="cod">
+                <div class="rp-ledger">
+                    <div class="rp-ledger-head">
+                        <h2><i class="bi bi-wallet2 me-1"></i> Cash on delivery to hand over</h2>
+                        <span class="rp-ledger-total" id="rpCodTotal">@DashboardKpiBdt(Model.CodHeld)</span>
+                    </div>
+
+                    <div class="rp-table-wrap">
+                        <table class="rp-table">
+                            <thead>
+                                <tr>
+                                    <th>Order</th>
+                                    <th>Customer</th>
+                                    <th>Stage</th>
+                                    <th class="is-amount">Collect</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rpCodRows">
+                                <tr>
+                                    <td colspan="4" class="text-muted small py-3">Loading open COD orders…</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="rp-ledger-foot">
+                        <span class="rp-foot-note">
+                            <i class="bi bi-info-circle"></i>
+                            Counts every cash order that is still open. Delivered cash orders are already in your history.
+                        </span>
+                        <button type="button" class="rp-btn is-primary" id="rpCodCopy">
+                            <i class="bi bi-clipboard-check"></i> Copy settlement report
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ---------- PANEL: HISTORY ---------- -->
+            <section class="rp-panel" data-rp-panel="history">
+                <div class="rp-tabs" role="group" aria-label="History filter" id="rpHistoryChips">
+                    <button type="button" class="rp-tab is-active" data-rp-history="DONE">
+                        <i class="bi bi-check2-circle"></i> <span>Delivered</span>
+                    </button>
+                    <button type="button" class="rp-tab" data-rp-history="CANCELLED">
+                        <i class="bi bi-x-circle"></i> <span>Cancelled</span>
+                    </button>
+                </div>
+
+                <div id="rpHistoryList" class="rp-panel-stack">
+                    <div class="rp-skel"></div>
+                </div>
+            </section>
+
+            <!-- ---------- PANEL: ACCOUNT ---------- -->
+            <section class="rp-panel" data-rp-panel="account">
+                <div class="rp-facts">
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Rider</span>
+                        <div class="rp-fact-value">@Model.FullName</div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Account email</span>
+                        <div class="rp-fact-value @(string.IsNullOrWhiteSpace(Model.Email) ? "is-muted" : "")">
+                            @(string.IsNullOrWhiteSpace(Model.Email) ? "Not set" : Model.Email)
+                        </div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Contact number</span>
+                        <div class="rp-fact-value @(string.IsNullOrWhiteSpace(Model.PhoneNumber) ? "is-muted" : "")">
+                            @(string.IsNullOrWhiteSpace(Model.PhoneNumber) ? "Not set" : Model.PhoneNumber)
+                        </div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Member since</span>
+                        <div class="rp-fact-value">@Model.MemberSince.ToString("dd MMM yyyy")</div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Assigned branch</span>
+                        <div class="rp-fact-value @(string.IsNullOrWhiteSpace(Model.PharmacyName) ? "is-muted" : "")">
+                            @(string.IsNullOrWhiteSpace(Model.PharmacyName) ? "No branch linked" : Model.PharmacyName)
+                        </div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Pickup address</span>
+                        <div class="rp-fact-value @(string.IsNullOrWhiteSpace(fullBranch) ? "is-muted" : "")">
+                            @(string.IsNullOrWhiteSpace(fullBranch) ? "Not recorded" : fullBranch)
+                        </div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Branch licence</span>
+                        <div class="rp-fact-value @(string.IsNullOrWhiteSpace(Model.PharmacyLicense) ? "is-muted" : "")">
+                            @(string.IsNullOrWhiteSpace(Model.PharmacyLicense) ? "Not recorded" : Model.PharmacyLicense)
+                        </div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Lifetime cancelled</span>
+                        <div class="rp-fact-value">@Model.CancelledTotal</div>
+                    </div>
+                    <div class="rp-fact">
+                        <span class="rp-fact-label">Account status</span>
+                        <div class="rp-fact-value">@(Model.IsActive ? "Active" : "Suspended")</div>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </div>
+</div>
+
+@functions {
+    // Local helper so the hero and KPI strip format money identically.
+    private string DashboardKpiBdt(decimal amount) =>
+        MediGuard.Models.ViewModels.DashboardKpi.Bdt(amount);
+}

@@ -1,0 +1,103 @@
+@model MediGuard.Models.ViewModels.NotificationFeedViewModel
+@{
+    ViewData["Title"] = "Alerts";
+
+    var actions = Model.Items.Where(i => i.NeedsAction).ToList();
+    var activity = Model.Activity.ToList();
+
+    string ToneClass(string tone) => tone switch
+    {
+        "danger" => "text-danger",
+        "warning" => "text-warning",
+        "success" => "text-success",
+        _ => "text-teal",
+    };
+}
+
+<style>
+    .alerts-page .alert-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .alerts-page .alert-icon {
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(20, 83, 45, .07);
+        font-size: 1.05rem;
+    }
+</style>
+
+<div class="container py-4 alerts-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h1 class="h3 mb-1"><i class="bi bi-bell me-2 text-teal"></i>Alerts</h1>
+            <div class="text-muted small">Live updates about your orders and prescriptions.</div>
+        </div>
+        <a class="btn btn-teal-outline btn-sm" href="/Order"><i class="bi bi-bag-check me-1"></i>My orders</a>
+    </div>
+
+    @if (actions.Count > 0)
+    {
+        <h2 class="h6 text-uppercase text-muted mt-4 mb-2">Needs your action</h2>
+        foreach (var item in actions)
+        {
+            <div class="alert-card p-3 mb-3">
+                <div class="d-flex gap-3">
+                    <span class="alert-icon @ToneClass(item.Tone)"><i class="bi @item.Icon"></i></span>
+                    <div class="flex-grow-1">
+                        <div class="fw-semibold">@item.Title</div>
+                        <div class="small text-muted mt-1">@item.Body</div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                            @if (!string.IsNullOrWhiteSpace(item.LinkUrl))
+                            {
+                                <a class="btn btn-teal-solid btn-sm" href="@item.LinkUrl">@item.LinkLabel</a>
+                            }
+                            <span class="small text-muted">@item.WhenText</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+
+    <h2 class="h6 text-uppercase text-muted mt-4 mb-2">Recent activity</h2>
+    @if (activity.Count == 0 && actions.Count == 0)
+    {
+        <div class="alert-card text-center py-5">
+            <i class="bi bi-bell-slash fs-1 text-muted"></i>
+            <h3 class="h5 mt-3">Nothing to show yet</h3>
+            <p class="text-muted small mb-4">Alerts appear here as your orders move through the pharmacy.</p>
+            <a class="btn btn-teal-solid px-4" href="/Storefront"><i class="bi bi-capsule me-2"></i>Find medicines</a>
+        </div>
+    }
+    else
+    {
+        foreach (var item in activity)
+        {
+            <div class="alert-card p-3 mb-2">
+                <div class="d-flex gap-3 align-items-start">
+                    <span class="alert-icon @ToneClass(item.Tone)"><i class="bi @item.Icon"></i></span>
+                    <div class="flex-grow-1">
+                        <div class="d-flex flex-wrap justify-content-between gap-2">
+                            <span class="fw-semibold">@item.Title</span>
+                            <span class="small text-muted">@item.WhenText</span>
+                        </div>
+                        <div class="small text-muted mt-1">@item.Body</div>
+                        @if (!string.IsNullOrWhiteSpace(item.LinkUrl))
+                        {
+                            <a class="small text-teal" href="@item.LinkUrl">@item.LinkLabel <i class="bi bi-chevron-right"></i></a>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>

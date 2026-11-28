@@ -1,23 +1,22 @@
-using System;
 using System.Threading.Tasks;
-using MediGuard.Models.DTOs;
+using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 
 namespace MediGuard.Services
 {
     /// <summary>
-    /// Service contract for POS checkout processing (Ticket 29A).
+    /// Walk-in over-the-counter sales for the Manager-run POS counter.
     /// </summary>
     public interface IPOSService
     {
         /// <summary>
-        /// Processes a complete POS checkout within an atomic database transaction.
-        /// Validates stock, deducts inventory via FEFO, persists order + line items, and returns result.
+        /// Processes a walk-in POS sale end to end inside one database transaction:
+        /// creates the order, deducts stock FEFO from active inventory batches,
+        /// writes the order item lines and records the paid payment.
         /// </summary>
-        /// <param name="model">The checkout payload from the POS frontend.</param>
-        /// <param name="pharmacyId">The current tenant pharmacy ID.</param>
-        /// <param name="userId">The current cashier user ID.</param>
-        /// <returns>A <see cref="POSCheckoutResult"/> indicating success/failure with order details.</returns>
-        Task<POSCheckoutResult> ProcessCheckoutAsync(POSCheckoutViewModel model, Guid pharmacyId, string userId);
+        /// <param name="model">Cart lines and payment method from the POS counter.</param>
+        /// <param name="managerUserId">Id of the Manager who is operating the counter.</param>
+        /// <returns>The persisted <see cref="Order"/> with its total already settled as PAID.</returns>
+        Task<Order> ProcessCheckoutAsync(POSCheckoutViewModel model, string managerUserId);
     }
 }

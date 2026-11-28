@@ -1,54 +1,128 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using MediGuard.Data;
+using MediGuard.Extensions;
 using MediGuard.Filters;
+using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace MediGuard.Controllers
 {
-    [Route("[controller]")]
     [Authorize]
     public class PrescriptionController : Controller
     {
         private readonly IPrescriptionService _prescriptionService;
         private readonly IFileStorageService _fileStorageService;
+        private readonly LocalStorageService _localFiles;
         private readonly ApplicationDbContext _context;
+        private readonly IConfiguration _configuration;
+        private readonly ILogger<PrescriptionController> _logger;
 
         public PrescriptionController(
             IPrescriptionService prescriptionService,
             IFileStorageService fileStorageService,
-            ApplicationDbContext context)
+            LocalStorageService localFiles,
+            ApplicationDbContext context,
+            IConfiguration configuration,
+            ILogger<PrescriptionController> logger)
         {
             _prescriptionService = prescriptionService;
             _fileStorageService = fileStorageService;
+            _localFiles = localFiles;
             _context = context;
+            _configuration = configuration;
+            _logger = logger;
         }
 
-        [HttpGet("Upload")]
-        public async Task<IActionResult> Upload([FromQuery] Guid? orderId)
-        {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            Guid targetOrderId = orderId ?? Guid.Empty;
+        private Guid GetCurrentPharmacyId() => this.ResolvePharmacyId();
 
-            var model = new PrescriptionUploadViewModel
+        // ==========================================
+        // Customer Prescription Upload Views (Ticket 33)
+        // ==========================================
+
+        [HttpGet]
+        public async Task<IActionResult> Upload(Guid orderId)
+        {
+            // The upload form is always scoped to one order, so a bare /Prescription/Upload
+            // link has nothing to attach the file to. Send those visitors to the list, which
+            // links every order still waiting for a prescription copy.
+            if (orderId == Guid.Empty)
             {
-                OrderId = targetOrderId
+                return RedirectToAction(nameof(MyPrescriptions));
+            }
+
+            var order = await LoadAccessibleOrderAsync(orderId);
+            if (order == null)
+            {
+                return NotFound("Order not found.");
+            }
+
+            var viewModel = new PrescriptionUploadViewModel
+            {
+                OrderId = orderId,
+                OrderNumber = order.OrderNumber
             };
 
-            return View("~/Views/Prescription/Upload.cshtml", model);
+            return View(viewModel);
         }
 
-        [HttpPost("Upload")]
+        [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Upload(PrescriptionUploadViewModel model, IFormFile? prescriptionFile)
+        public async Task<IActionResult> Upload(PrescriptionUploadViewModel model)
+        {
+            var order = await LoadAccessibleOrderAsync(model.OrderId);
+            if (order == null)
+            {
+                return NotFound("Order not found.");
+            }
+
+            if (!ModelState.IsValid || model.PrescriptionFile == null)
+            {
+                model.OrderNumber = order.OrderNumber;
+                return View(model);
+            }
+
+            try
+            {
+                // UploadPrescriptionAsync returns the relative file path string (Ticket 38)
+                string filePath = await _fileStorageService.UploadPrescriptionAsync(
+                    model.PrescriptionFile,
+                    order.PharmacyId,
+                    order.Id,
+                    order.CustomerId ?? order.UserId,
+                    model.Notes);
+
+                if (string.IsNullOrEmpty(filePath))
+                {
+                    ModelState.AddModelError("PrescriptionFile", "Failed to upload prescription. Please try again.");
+                    model.OrderNumber = order.OrderNumber;
+                    return View(model);
+                }
+
+                TempData["SuccessMessage"] = "Prescription uploaded successfully. A pharmacist will review your order.";
+                return RedirectToAction("Details", "Order", new { id = model.OrderId });
+            }
+            catch (Exception ex)
+            {
+                ModelState.AddModelError("PrescriptionFile", ex.Message ?? "An error occurred while uploading your prescription.");
+                model.OrderNumber = order.OrderNumber;
+                return View(model);
+            }
+        }
+
+        // GET: /Prescription/MyPrescriptions - the customer's own uploads and review status
+        [HttpGet]
+        public async Task<IActionResult> MyPrescriptions()
         {
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (string.IsNullOrEmpty(userId))
@@ -56,50 +130,299 @@ namespace MediGuard.Controllers
                 return Challenge();
             }
 
-            var file = prescriptionFile ?? Request.Form.Files["PrescriptionFile"] ?? Request.Form.Files.FirstOrDefault();
-            if (file == null || file.Length == 0)
+            var rows = await _context.Prescriptions
+                .AsNoTracking()
+                .Include(p => p.Order)
+                .Where(p => p.CustomerId == userId
+                            || (p.Order != null && (p.Order.CustomerId == userId || p.Order.UserId == userId)))
+                .OrderByDescending(p => p.CreatedAt)
+                .Take(100)
+                .ToListAsync();
+
+            var items = rows.Select(p => new MyPrescriptionItemViewModel
             {
-                ModelState.AddModelError("PrescriptionFile", "Please select a valid image (.jpg, .png) or PDF prescription file.");
-                return View("~/Views/Prescription/Upload.cshtml", model);
+                PrescriptionId = p.Id,
+                OrderId = p.OrderId,
+                OrderNumber = p.Order?.OrderNumber ?? p.OrderId.ToString(),
+                Status = p.Status,
+                UploadedText = OrderPresentation.Stamp(p.CreatedAt),
+                ReviewedText = p.VerifiedAt == null ? null : OrderPresentation.Stamp(p.VerifiedAt.Value),
+                PharmacistNote = string.Equals(p.Status, "REJECTED", StringComparison.OrdinalIgnoreCase)
+                    ? (p.RejectionReason ?? p.Notes)
+                    : p.Notes,
+                CustomerNote = p.CustomerNote,
+                FileUrl = ResolveDocumentUrl(p.FilePath, p.Id),
+                FileType = p.FileType,
+            }).ToList();
+
+            var submittedOrderIds = rows.Select(p => p.OrderId).ToHashSet();
+
+            var awaitingUpload = await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.OrderItems).ThenInclude(i => i.Medicine)
+                .Include(o => o.Pharmacy)
+                .Where(o => (o.CustomerId == userId || o.UserId == userId)
+                            && o.OrderStatus == OrderStatuses.PendingApproval)
+                .OrderByDescending(o => o.CreatedAt)
+                .Take(20)
+                .ToListAsync();
+
+            var pending = awaitingUpload
+                .Where(o => !submittedOrderIds.Contains(o.Id)
+                            && o.OrderItems.Any(i => i.Medicine?.RequiresPrescription == true))
+                .Select(o => new AwaitingPrescriptionOrderViewModel
+                {
+                    OrderId = o.Id,
+                    OrderNumber = o.OrderNumber,
+                    PharmacyName = o.Pharmacy?.Name ?? "the pharmacy",
+                    PlacedText = OrderPresentation.TimeAgo(o.CreatedAt),
+                })
+                .ToList();
+
+            return View(new MyPrescriptionsViewModel { Items = items, AwaitingUpload = pending });
+        }
+
+        /// <summary>Serves a prescription copy that is stored on this server, after checking who is asking.</summary>
+        [HttpGet]
+        public async Task<IActionResult> Document(Guid id)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+            {
+                return Challenge();
             }
 
-            try
+            var prescription = await _context.Prescriptions
+                .AsNoTracking()
+                .Include(p => p.Order)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            if (prescription == null)
             {
-                var order = await _context.Orders.FirstOrDefaultAsync(o => o.Id == model.OrderId);
-                Guid pharmacyId = order?.PharmacyId ?? await _context.Pharmacies.Select(p => p.Id).FirstOrDefaultAsync();
-
-                if (pharmacyId == Guid.Empty)
-                {
-                    pharmacyId = Guid.NewGuid();
-                }
-
-                Guid targetOrderId = model.OrderId != Guid.Empty ? model.OrderId : Guid.NewGuid();
-                string relativePath = await _fileStorageService.UploadPrescriptionAsync(file, pharmacyId, targetOrderId);
-
-                // Associate CustomerId to prescription record
-                var rx = await _context.Prescriptions.FirstOrDefaultAsync(p => p.FilePath == relativePath);
-                if (rx != null)
-                {
-                    rx.CustomerId = userId;
-                    if (order != null)
-                    {
-                        rx.OrderId = order.Id;
-                        rx.PharmacyId = order.PharmacyId;
-                    }
-                    await _context.SaveChangesAsync();
-                }
-
-                TempData["SuccessMessage"] = "Prescription uploaded successfully. A pharmacist will review it shortly.";
-                return RedirectToAction("UserProfile", "Account");
+                return NotFound("Prescription not found.");
             }
-            catch (Exception ex)
+
+            var ownerId = prescription.CustomerId ?? prescription.Order?.CustomerId ?? prescription.Order?.UserId;
+            var isOwner = string.Equals(ownerId, userId, StringComparison.Ordinal);
+            var branchPharmacyId = GetCurrentPharmacyId();
+            var isBranchStaff = branchPharmacyId != Guid.Empty && prescription.PharmacyId == branchPharmacyId;
+
+            if (!isOwner && !isBranchStaff)
             {
-                ModelState.AddModelError(string.Empty, "Upload failed: " + ex.Message);
-                return View("~/Views/Prescription/Upload.cshtml", model);
+                return Forbid();
+            }
+
+            var fullPath = _localFiles.OpenRead(prescription.FilePath);
+            if (fullPath == null)
+            {
+                return NotFound("The stored copy is no longer available.");
+            }
+
+            var contentType = Path.GetExtension(fullPath).ToLowerInvariant() switch
+            {
+                ".pdf" => "application/pdf",
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                _ => "application/octet-stream",
+            };
+
+            Response.Headers["Cache-Control"] = "private, max-age=300";
+            return PhysicalFile(fullPath, contentType);
+        }
+
+        /// <summary>Loads an order the signed-in customer owns, or that belongs to the staff member's branch.</summary>
+        private async Task<Order?> LoadAccessibleOrderAsync(Guid orderId)
+        {
+            if (orderId == Guid.Empty)
+            {
+                return null;
+            }
+
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var order = await _context.Orders
+                .AsNoTracking()
+                .FirstOrDefaultAsync(o => o.Id == orderId);
+
+            if (order == null)
+            {
+                return null;
+            }
+
+            var ownsOrder = !string.IsNullOrEmpty(userId)
+                && (order.CustomerId == userId || order.UserId == userId);
+            var branchPharmacyId = GetCurrentPharmacyId();
+            var staffOfBranch = branchPharmacyId != Guid.Empty && order.PharmacyId == branchPharmacyId;
+
+            return ownsOrder || staffOfBranch ? order : null;
+        }
+
+        // ==========================================
+        // Pharmacist Prescription Review Queue
+        // ==========================================
+
+        [HttpGet]
+        [HasPermission("prescription.verify")]
+        public async Task<IActionResult> PendingQueue(string status = "PENDING")
+        {
+            var pharmacyId = GetCurrentPharmacyId();
+            if (pharmacyId == Guid.Empty)
+            {
+                TempData["ErrorMessage"] = "No pharmacy branch is linked to your account.";
+                return RedirectToAction("Index", "Dashboard");
+            }
+
+            var requested = (status ?? "PENDING").Trim().ToUpperInvariant();
+            var showAll = requested == "ALL";
+
+            var query = _context.Prescriptions
+                .AsNoTracking()
+                .Where(p => p.PharmacyId == pharmacyId);
+
+            if (!showAll)
+            {
+                query = query.Where(p => p.Status == requested);
+            }
+
+            var rows = await query
+                .OrderByDescending(p => p.CreatedAt)
+                .Take(200)
+                .Select(p => new PrescriptionQueueItemViewModel
+                {
+                    PrescriptionId = p.Id,
+                    OrderId = p.OrderId,
+                    OrderNumber = p.Order != null ? p.Order.OrderNumber : string.Empty,
+                    Status = p.Status,
+                    FileType = p.FileType,
+                    UploadedAt = p.CreatedAt,
+                    CustomerName = p.Order != null && p.Order.Customer != null
+                        ? p.Order.Customer.FullName
+                        : "Walk-in / Guest Customer",
+                    CustomerPhone = p.Order != null && p.Order.Customer != null
+                        ? (p.Order.Customer.PhoneNumber ?? string.Empty)
+                        : string.Empty,
+                    OrderStatus = p.Order != null ? (p.Order.OrderStatus ?? p.Order.Status) : string.Empty,
+                    TotalAmount = p.Order != null ? p.Order.TotalAmount : 0m,
+                    ItemCount = p.Order != null ? p.Order.OrderItems.Count : 0,
+                    RejectionReason = p.RejectionReason
+                })
+                .ToListAsync();
+
+            await AttachMedicineSummaryAsync(rows);
+
+            var counts = await _context.Prescriptions
+                .AsNoTracking()
+                .Where(p => p.PharmacyId == pharmacyId)
+                .GroupBy(p => p.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+            return View(new PrescriptionQueueViewModel
+            {
+                StatusFilter = showAll ? "ALL" : requested,
+                Items = rows,
+                PendingCount = counts.Where(c => c.Status == "PENDING").Sum(c => c.Count),
+                ApprovedCount = counts.Where(c => c.Status == "APPROVED").Sum(c => c.Count),
+                RejectedCount = counts.Where(c => c.Status == "REJECTED").Sum(c => c.Count)
+            });
+        }
+
+        private async Task AttachMedicineSummaryAsync(List<PrescriptionQueueItemViewModel> rows)
+        {
+            var orderIds = rows.Where(r => r.OrderId != Guid.Empty).Select(r => r.OrderId).Distinct().ToList();
+            if (orderIds.Count == 0)
+            {
+                return;
+            }
+
+            var items = await _context.OrderItems
+                .AsNoTracking()
+                .Where(oi => orderIds.Contains(oi.OrderId))
+                .Select(oi => new
+                {
+                    oi.OrderId,
+                    Name = oi.Medicine != null ? oi.Medicine.BrandName : "Unknown medicine",
+                    oi.Quantity
+                })
+                .ToListAsync();
+
+            foreach (var row in rows)
+            {
+                var lines = items.Where(i => i.OrderId == row.OrderId).ToList();
+                row.MedicineSummary = lines.Count == 0
+                    ? "No line items"
+                    : string.Join(", ", lines.Select(l => $"{l.Name} ×{l.Quantity}"));
             }
         }
 
-        [HttpPost("Approve")]
+        // ==========================================
+        // Pharmacist Prescription Review View (Ticket 34)
+        // ==========================================
+
+        [HttpGet]
+        [HasPermission("prescription.verify")]
+        public async Task<IActionResult> Review(Guid id)
+        {
+            var pharmacyId = GetCurrentPharmacyId();
+
+            var prescription = await _context.Prescriptions
+                .Include(p => p.Verifier)
+                .Include(p => p.Order)
+                    .ThenInclude(o => o!.Customer)
+                .Include(p => p.Order)
+                    .ThenInclude(o => o!.OrderItems)
+                        .ThenInclude(oi => oi.Medicine)
+                .FirstOrDefaultAsync(p => p.Id == id && p.PharmacyId == pharmacyId);
+
+            if (prescription == null || prescription.Order == null)
+            {
+                return NotFound("Prescription or linked order not found.");
+            }
+
+            var order = prescription.Order;
+            var storedPath = prescription.FilePath ?? string.Empty;
+            var isPdf = string.Equals(Path.GetExtension(storedPath), ".pdf", StringComparison.OrdinalIgnoreCase);
+
+            var model = new PrescriptionReviewViewModel
+            {
+                PrescriptionId = prescription.Id,
+                OrderId = prescription.OrderId,
+                OrderNumber = order.OrderNumber,
+                FilePath = storedPath,
+                FileUrl = ResolveDocumentUrl(storedPath, prescription.Id),
+                FileType = isPdf ? "pdf" : "image",
+                Status = prescription.Status ?? "PENDING",
+                RejectionReason = prescription.RejectionReason,
+                PharmacistNotes = prescription.Notes,
+                VerifiedByName = prescription.Verifier?.FullName ?? prescription.Verifier?.Email,
+                VerifiedAt = prescription.VerifiedAt,
+                OrderStatus = order.OrderStatus ?? order.Status,
+                CustomerNotes = order.Notes,
+                PrescriptionCustomerNote = prescription.CustomerNote,
+                UploadedAt = prescription.CreatedAt,
+                CustomerId = order.Customer?.Id ?? order.CustomerId ?? string.Empty,
+                CustomerName = order.Customer?.FullName ?? "Walk-in / Guest Customer",
+                CustomerEmail = order.Customer?.Email ?? "N/A",
+                CustomerPhone = order.Customer?.PhoneNumber ?? "N/A",
+                TotalAmount = order.TotalAmount,
+                Items = (order.OrderItems ?? Enumerable.Empty<OrderItem>()).Select(oi => new PrescriptionOrderItemViewModel
+                {
+                    BrandName = oi.Medicine?.BrandName ?? "Unknown Medicine",
+                    GenericName = oi.Medicine?.GenericName ?? string.Empty,
+                    Quantity = oi.Quantity,
+                    UnitPrice = oi.UnitPrice,
+                    RequiresPrescription = oi.Medicine?.RequiresPrescription ?? false
+                }).ToList()
+            };
+
+            return View(model);
+        }
+
+        // ==========================================
+        // Pharmacist Verification API Endpoints (Ticket 39)
+        // ==========================================
+
+        [HttpPost("Prescription/Approve")]
+        [ValidateAntiForgeryToken]
         [HasPermission("prescription.verify")]
         public async Task<IActionResult> Approve([FromBody] ApprovePrescriptionRequest request)
         {
@@ -126,7 +449,7 @@ namespace MediGuard.Controllers
 
             try
             {
-                await _prescriptionService.ApprovePrescriptionAsync(request.PrescriptionId, userId);
+                await _prescriptionService.ApprovePrescriptionAsync(request.PrescriptionId, userId, request.Note);
                 return Ok(new { success = true, message = "Prescription approved successfully." });
             }
             catch (KeyNotFoundException ex)
@@ -167,7 +490,8 @@ namespace MediGuard.Controllers
 
             try
             {
-                await _prescriptionService.RejectPrescriptionAsync(request.PrescriptionId, request.Reason.Trim());
+                await _prescriptionService.RejectPrescriptionAsync(
+                    request.PrescriptionId, request.Reason.Trim(), request.Note, User.FindFirstValue(ClaimTypes.NameIdentifier));
                 return Ok(new { success = true, message = "Prescription rejected successfully." });
             }
             catch (KeyNotFoundException ex)
@@ -208,47 +532,28 @@ namespace MediGuard.Controllers
             string.Equals(status, "REJECTED", StringComparison.OrdinalIgnoreCase);
 
         // Turns the stored file path into a URL the browser can load.
-        //  1. Already an http(s) URL            -> used as is
-        //  2. "Supabase:Url" is configured      -> Supabase public-bucket URL
-        //  3. otherwise                         -> site-relative path (file under wwwroot)
-        private string? ResolveDocumentUrl(string? storedPath)
+        private string? ResolveDocumentUrl(string? storedPath, Guid prescriptionId)
         {
-            if (string.IsNullOrWhiteSpace(storedPath)) return null;
-
-            var path = storedPath.Trim();
-
-            if (Uri.TryCreate(path, UriKind.Absolute, out var absolute) &&
-                (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
-            {
-                return path;
-            }
-
-            var normalized = path.Replace('\\', '/').TrimStart('/');
-            var encoded = string.Join("/", normalized.Split('/', StringSplitOptions.RemoveEmptyEntries)
-                                                     .Select(Uri.EscapeDataString));
-
-            var supabaseUrl = _configuration["Supabase:Url"];
-            if (!string.IsNullOrWhiteSpace(supabaseUrl))
-            {
-                var bucket = _configuration["Supabase:PrescriptionBucket"]
-                             ?? _configuration["Supabase:Bucket"]
-                             ?? "prescriptions";
-
-                return $"{supabaseUrl.TrimEnd('/')}/storage/v1/object/public/{bucket}/{encoded}";
-            }
-
-            return "/" + encoded;
+            return PrescriptionDocumentLink.Resolve(
+                storedPath,
+                prescriptionId,
+                _configuration["Supabase:Url"],
+                _configuration["Supabase:BucketName"]
+                    ?? _configuration["Supabase:PrescriptionBucket"]
+                    ?? _configuration["Supabase:Bucket"]);
         }
     }
 
     public class ApprovePrescriptionRequest
     {
         public Guid PrescriptionId { get; set; }
+        public string? Note { get; set; }
     }
 
     public class RejectPrescriptionRequest
     {
         public Guid PrescriptionId { get; set; }
         public string Reason { get; set; } = string.Empty;
+        public string? Note { get; set; }
     }
 }

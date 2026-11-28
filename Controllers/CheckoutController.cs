@@ -5,12 +5,11 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using MediGuard.Data;
 using MediGuard.Models;
-using MediGuard.Models.DTOs;
 using MediGuard.Models.ViewModels;
+using MediGuard.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace MediGuard.Controllers
 {
@@ -18,242 +17,146 @@ namespace MediGuard.Controllers
     public class CheckoutController : Controller
     {
         private readonly ApplicationDbContext _context;
-        private readonly IConfiguration _configuration;
+        private readonly IOrderPlacementService _orders;
 
-        public CheckoutController(ApplicationDbContext context, IConfiguration configuration)
+        public CheckoutController(ApplicationDbContext context, IOrderPlacementService orders)
         {
             _context = context;
-            _configuration = configuration;
+            _orders = orders;
         }
 
-        [HttpGet]
-        public async Task<IActionResult> Payment(Guid? orderId)
+        private string? CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        // POST: /Checkout/PlaceOrder - turns the live cart into a reserved order
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> PlaceOrder()
         {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(userId))
+            var userId = CurrentUserId;
+            if (string.IsNullOrWhiteSpace(userId))
             {
                 return Challenge();
             }
 
-            var customer = await _context.Users
-                .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == userId);
+            var result = await _orders.PlaceOrderFromCartAsync(userId);
 
-            Order? order = null;
-
-            if (orderId.HasValue && orderId.Value != Guid.Empty)
+            if (!result.Success)
             {
-                order = await _context.Orders
-                    .Include(o => o.Pharmacy)
-                    .Include(o => o.OrderItems)
-                    .FirstOrDefaultAsync(o => o.Id == orderId.Value && (o.CustomerId == userId || o.UserId == userId));
+                TempData["CartError"] = result.Message;
+                return RedirectToAction("Index", "Cart");
             }
 
-            // Fallback: load latest pending unpaid order for this customer
-            if (order == null)
-            {
-                order = await _context.Orders
-                    .Include(o => o.Pharmacy)
-                    .Include(o => o.OrderItems)
-                    .Where(o => (o.CustomerId == userId || o.UserId == userId) && o.PaymentStatus == "UNPAID")
-                    .OrderByDescending(o => o.CreatedAt)
-                    .FirstOrDefaultAsync();
-            }
-
-            // If no order exists at all, initialize a pending order with storefront products
-            if (order == null)
-            {
-                var sampleProduct = await _context.StorefrontProducts
-                    .Include(p => p.Pharmacy)
-                    .FirstOrDefaultAsync(p => p.IsActive);
-
-                var pharmacy = sampleProduct?.Pharmacy ?? await _context.Pharmacies.FirstOrDefaultAsync();
-                var pharmacyId = pharmacy?.Id ?? Guid.NewGuid();
-
-                order = new Order
-                {
-                    Id = Guid.NewGuid(),
-                    PharmacyId = pharmacyId,
-                    CustomerId = userId,
-                    UserId = userId,
-                    OrderNumber = "ORD-" + DateTime.UtcNow.ToString("yyMMdd") + "-" + Guid.NewGuid().ToString("N")[..4].ToUpper(),
-                    OrderType = "B2C_ONLINE",
-                    PaymentStatus = "UNPAID",
-                    PaymentMethod = "ONLINE",
-                    Status = "PENDING",
-                    DeliveryStatus = "PENDING",
-                    Subtotal = sampleProduct?.UnitPrice ?? 120.00m,
-                    Tax = 0.00m,
-                    Discount = 0.00m,
-                    TotalAmount = (sampleProduct?.UnitPrice ?? 120.00m) + 60.00m,
-                    ShippingAddress = customer?.PersonalInfoNote ?? "123 Green Road, Dhaka",
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _context.Orders.Add(order);
-
-                if (sampleProduct != null)
-                {
-                    _context.OrderItems.Add(new OrderItem
-                    {
-                        Id = Guid.NewGuid(),
-                        OrderId = order.Id,
-                        MedicineId = sampleProduct.Id,
-                        BatchId = Guid.Empty,
-                        Quantity = 1,
-                        UnitPrice = sampleProduct.UnitPrice,
-                        TotalPrice = sampleProduct.UnitPrice,
-                        LineTotal = sampleProduct.UnitPrice
-                    });
-                }
-
-                await _context.SaveChangesAsync();
-            }
-
-            var items = new List<PaymentCheckoutItemViewModel>();
-
-            if (order.OrderItems != null && order.OrderItems.Any())
-            {
-                foreach (var oi in order.OrderItems)
-                {
-                    var prod = await _context.StorefrontProducts.FirstOrDefaultAsync(p => p.Id == oi.MedicineId);
-                    items.Add(new PaymentCheckoutItemViewModel
-                    {
-                        MedicineName = prod?.BrandName ?? "Prescribed Medicine",
-                        DosageForm = "Capsule",
-                        Strength = "Standard",
-                        Manufacturer = "MediGuard Certified",
-                        UnitPrice = oi.UnitPrice,
-                        Quantity = oi.Quantity,
-                        LineTotal = oi.LineTotal > 0 ? oi.LineTotal : oi.TotalPrice
-                    });
-                }
-            }
-
-            if (!items.Any())
-            {
-                items.Add(new PaymentCheckoutItemViewModel
-                {
-                    MedicineName = "Standard Medicine Package",
-                    DosageForm = "Pack",
-                    Strength = "General",
-                    Manufacturer = "MediGuard Partner",
-                    UnitPrice = order.Subtotal > 0 ? order.Subtotal : 120.00m,
-                    Quantity = 1,
-                    LineTotal = order.Subtotal > 0 ? order.Subtotal : 120.00m
-                });
-            }
-
-            var model = new PaymentCheckoutViewModel
-            {
-                OrderId = order.Id,
-                CustomerName = customer?.FullName ?? User.Identity?.Name ?? "Valued Customer",
-                CustomerEmail = customer?.Email ?? "",
-                CustomerPhone = customer?.PhoneNumber ?? "",
-                ShippingAddress = customer?.PersonalInfoNote ?? "Default Delivery Address",
-                PharmacyName = order.Pharmacy?.Name ?? "MediGuard Central Pharmacy",
-                PharmacyAddress = order.Pharmacy?.Address ?? "Dhaka, Bangladesh",
-                PharmacyVerified = true,
-                Items = items,
-                Subtotal = order.Subtotal > 0 ? order.Subtotal : items.Sum(i => i.LineTotal),
-                DeliveryFee = 60.00m,
-                TotalAmount = order.TotalAmount > 0 ? order.TotalAmount : (items.Sum(i => i.LineTotal) + 60.00m),
-                CurrencySymbol = "৳",
-                StripePublishableKey = _configuration["Stripe:PublishableKey"] ?? "pk_test_sampleKey12345"
-            };
-
-            return View("~/Views/Checkout/Payment.cshtml", model);
+            return RedirectToAction(nameof(Payment), new { orderId = result.OrderId });
         }
 
-        [HttpPost]
-        public async Task<IActionResult> CreateB2COrder([FromBody] CreateB2COrderDto dto)
+        // GET: /Checkout/Payment?orderId=...
+        [HttpGet]
+        public async Task<IActionResult> Payment(Guid orderId, string? error = null)
         {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(userId))
+            var userId = CurrentUserId;
+            if (string.IsNullOrWhiteSpace(userId))
             {
-                return Unauthorized(new { message = "You must be signed in to checkout." });
+                return Challenge();
             }
 
-            if (dto == null || dto.Items == null || !dto.Items.Any())
+            var paidAlready = await _context.Orders.AnyAsync(o =>
+                o.Id == orderId
+                && (o.CustomerId == userId || o.UserId == userId)
+                && o.PaymentStatus == "PAID");
+
+            if (paidAlready)
             {
-                return BadRequest(new { message = "Cart is empty." });
+                return RedirectToAction(nameof(Confirmation), new { orderId });
             }
 
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
-
-            // Fetch products from database
-            var productIds = dto.Items.Select(i => i.ProductId).ToList();
-            var products = await _context.StorefrontProducts
-                .Include(p => p.Pharmacy)
-                .Where(p => productIds.Contains(p.Id))
-                .ToListAsync();
-
-            if (!products.Any())
+            var model = await BuildPaymentModelAsync(orderId);
+            if (model == null)
             {
-                return BadRequest(new { message = "No valid products found for checkout." });
+                return NotFound();
             }
 
-            Guid pharmacyId = products.First().PharmacyId;
-            decimal subtotal = 0m;
-            var orderItems = new List<OrderItem>();
-            var newOrderId = Guid.NewGuid();
-
-            foreach (var item in dto.Items)
+            if (!string.IsNullOrWhiteSpace(error))
             {
-                var prod = products.FirstOrDefault(p => p.Id == item.ProductId);
-                if (prod != null)
-                {
-                    int qty = item.Quantity > 0 ? item.Quantity : 1;
-                    decimal lineTotal = prod.UnitPrice * qty;
-                    subtotal += lineTotal;
-
-                    orderItems.Add(new OrderItem
-                    {
-                        Id = Guid.NewGuid(),
-                        OrderId = newOrderId,
-                        MedicineId = prod.Id,
-                        BatchId = Guid.Empty,
-                        Quantity = qty,
-                        UnitPrice = prod.UnitPrice,
-                        TotalPrice = lineTotal,
-                        LineTotal = lineTotal
-                    });
-                }
+                model.ErrorMessage = error;
             }
 
-            decimal deliveryFee = 60.00m;
-            var order = new Order
+            if (model.ErrorMessage == null && TempData["CheckoutNotice"] is string notice)
             {
-                Id = newOrderId,
-                PharmacyId = pharmacyId,
-                CustomerId = userId,
-                UserId = userId,
-                OrderNumber = "ORD-" + DateTime.UtcNow.ToString("yyMMdd") + "-" + Guid.NewGuid().ToString("N")[..4].ToUpper(),
-                OrderType = "B2C_ONLINE",
-                PaymentStatus = "UNPAID",
-                PaymentMethod = "ONLINE",
-                Status = "PENDING",
-                DeliveryStatus = "PENDING",
-                Subtotal = subtotal,
-                Tax = 0.00m,
-                Discount = 0.00m,
-                TotalAmount = subtotal + deliveryFee,
-                ShippingAddress = !string.IsNullOrWhiteSpace(dto.ShippingAddress) ? dto.ShippingAddress : (user?.PersonalInfoNote ?? "Default Delivery Address"),
-                CreatedAt = DateTime.UtcNow,
-                OrderItems = orderItems
-            };
+                model.ErrorMessage = notice;
+            }
 
-            _context.Orders.Add(order);
-            await _context.SaveChangesAsync();
+            return View(model);
+        }
 
-            return Ok(new
+        // POST: /Checkout/Complete
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Complete(CheckoutFormModel form)
+        {
+            var userId = CurrentUserId;
+            if (string.IsNullOrWhiteSpace(userId))
             {
-                success = true,
-                orderId = order.Id,
-                redirectUrl = $"/Checkout/Payment?orderId={order.Id}"
+                return Challenge();
+            }
+
+            if (form.OrderId == Guid.Empty)
+            {
+                return RedirectToAction("Index", "Cart");
+            }
+
+            var result = await _orders.CompleteCheckoutAsync(userId, new CheckoutRequest
+            {
+                OrderId = form.OrderId,
+                Method = form.Method,
+                Fulfillment = form.Fulfillment,
+                DeliveryAddress = form.Address,
+                Phone = form.Phone,
+                Instructions = form.Instructions,
+                SavedMethodId = form.SavedMethodId,
+                WalletAccount = form.WalletAccount,
+                CardNumber = form.CardNumber,
+                SaveMethod = form.SaveMethod,
+                MethodLabel = form.MethodLabel
+            });
+
+            if (!result.Success)
+            {
+                return RedirectToAction(nameof(Payment), new { orderId = form.OrderId, error = result.Message });
+            }
+
+            return RedirectToAction(nameof(Confirmation), new
+            {
+                orderId = result.OrderId,
+                status = result.PaymentStatus,
+                txId = result.TransactionId,
+                paymentMethod = form.Method
             });
         }
 
+        // POST: /Checkout/ForgetMethod - remove a stored instrument
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ForgetMethod(Guid id, Guid orderId)
+        {
+            var userId = CurrentUserId;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return Challenge();
+            }
+
+            var method = await _context.SavedPaymentMethods
+                .FirstOrDefaultAsync(s => s.Id == id && s.UserId == userId);
+
+            if (method != null)
+            {
+                _context.SavedPaymentMethods.Remove(method);
+                await _context.SaveChangesAsync();
+            }
+
+            return RedirectToAction(nameof(Payment), new { orderId });
+        }
+
+        // GET: /Checkout/Confirmation?orderId=...
         [HttpGet]
         public async Task<IActionResult> Confirmation(
             [FromQuery] Guid orderId,
@@ -266,270 +169,227 @@ namespace MediGuard.Controllers
                 return BadRequest("A valid order ID is required.");
             }
 
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-
+            var userId = CurrentUserId;
             if (string.IsNullOrWhiteSpace(userId))
             {
                 return Challenge();
             }
 
-            // Fetch logged-in Customer details for name & initials
-            var customer = await _context.Users
-                .AsNoTracking()
-                .FirstOrDefaultAsync(u => u.Id == userId);
-
-            // Verify order ownership
             var order = await _context.Orders
                 .AsNoTracking()
-                .FirstOrDefaultAsync(o => o.Id == orderId && o.CustomerId == userId);
+                .Include(o => o.Pharmacy)
+                .Where(o => o.Id == orderId && (o.CustomerId == userId || o.UserId == userId))
+                .FirstOrDefaultAsync();
 
             if (order == null)
             {
                 return NotFound();
             }
 
-            // Read latest payment attempt
+            var customer = await _context.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == userId);
+
             var payment = await _context.Payments
                 .AsNoTracking()
                 .Where(p => p.OrderId == order.Id)
                 .OrderByDescending(p => p.CreatedAt)
                 .FirstOrDefaultAsync();
 
-            // Derive status from route parameters first; fallback to database
+            var itemCount = await _context.OrderItems
+                .Where(i => i.OrderId == order.Id)
+                .SumAsync(i => (int?)i.Quantity) ?? 0;
+
+            var methodFromRoute = NormaliseMethodLabel(paymentMethod, payment?.PaymentMethod, order.PaymentMethod);
+            var isCashOnDelivery = methodFromRoute == "Cash on Delivery";
+            var requiresApproval = string.Equals(
+                OrderStatuses.Normalize(order.OrderStatus ?? order.Status),
+                OrderStatuses.PendingApproval,
+                StringComparison.Ordinal);
+
             var effectiveStatus = !string.IsNullOrWhiteSpace(status)
                 ? status.Trim().ToUpperInvariant()
-                : payment?.Status?.Trim().ToUpperInvariant() ?? "PENDING";
+                : payment?.Status?.Trim().ToUpperInvariant() ?? order.PaymentStatus;
 
-            var isSuccessful =
-                effectiveStatus == "SUCCEEDED" ||
-                effectiveStatus == "SUCCESS" ||
-                effectiveStatus == "PAID" ||
-                effectiveStatus == "COMPLETED";
+            var isSuccessful = !isCashOnDelivery &&
+                (effectiveStatus is "SUCCEEDED" or "SUCCESS" or "PAID" or "COMPLETED");
 
-            var isFailed =
-                effectiveStatus == "FAILED" ||
-                effectiveStatus == "CANCELED" ||
-                effectiveStatus == "CANCELLED" ||
-                effectiveStatus == "DECLINED";
+            var isFailed = effectiveStatus is "FAILED" or "CANCELED" or "CANCELLED" or "DECLINED";
 
-            // Derive Gateway Reference ID
             var effectiveTxId = !string.IsNullOrWhiteSpace(txId)
                 ? txId
-                : (!string.IsNullOrWhiteSpace(payment?.GatewayTransactionId)
-                    ? payment.GatewayTransactionId
-                    : "N/A");
+                : (!string.IsNullOrWhiteSpace(payment?.GatewayTransactionId) ? payment.GatewayTransactionId : "N/A");
 
-            // Derive Payment Method
-            var effectivePaymentMethod = !string.IsNullOrWhiteSpace(paymentMethod)
-                ? paymentMethod
-                : (!string.IsNullOrWhiteSpace(payment?.PaymentMethod)
-                    ? payment.PaymentMethod
-                    : "Cash / Online Payment");
-
-            // Derive Customer Name
             var displayName = !string.IsNullOrWhiteSpace(customer?.FullName)
                 ? customer.FullName
-                : (!string.IsNullOrWhiteSpace(User.Identity?.Name) ? User.Identity.Name : "Valued Customer");
+                : (User.Identity?.Name ?? "Valued Customer");
 
-            // Calculate Dynamic Initials from First Name, Middle Name, Last Name
             var nameParts = displayName.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            var computedInitials = string.Concat(nameParts.Select(part => char.ToUpper(part[0])));
-
+            var computedInitials = string.Concat(nameParts.Select(part => char.ToUpperInvariant(part[0])));
             if (string.IsNullOrWhiteSpace(computedInitials))
             {
                 computedInitials = "CU";
             }
 
+            var message = isCashOnDelivery
+                ? "Order placed. Pay ৳" + order.TotalAmount.ToString("N2") + " in cash when the rider hands over your medicines."
+                : isSuccessful
+                    ? (requiresApproval
+                        ? "Payment received. A pharmacist will verify the prescription, then the pharmacy starts preparing your order."
+                        : "Payment received. The pharmacy has your order and is preparing it now.")
+                    : isFailed
+                        ? "Your transaction could not be completed. Please check your details or choose another payment method."
+                        : "Your payment is awaiting confirmation from the payment gateway.";
+
             var model = new OrderConfirmationViewModel
             {
+                OrderId = order.Id,
                 CustomerName = displayName,
                 CustomerInitials = computedInitials,
-
-                OrderNumber = order.Id.ToString().Substring(0, 8).ToUpper(),
+                OrderNumber = order.OrderNumber,
                 PaymentStatus = effectiveStatus,
                 IsPaymentSuccessful = isSuccessful,
                 IsPaymentFailed = isFailed,
+                IsCashOnDelivery = isCashOnDelivery,
+                RequiresPharmacyApproval = requiresApproval,
                 TransactionReferenceId = effectiveTxId,
                 TotalPaidAmount = isSuccessful && payment != null ? payment.Amount : order.TotalAmount,
                 OrderTotalAmount = order.TotalAmount,
-                PaymentMethod = effectivePaymentMethod,
+                PaymentMethod = methodFromRoute,
+                PharmacyName = order.Pharmacy?.Name ?? "MediGuard pharmacy",
+                DeliveryAddress = order.ShippingAddress,
+                ItemCount = itemCount,
                 EstimatedDeliveryTimeframe = "Within 1-2 hours",
-                PaymentStatusMessage = isSuccessful
-                    ? "Your order has been placed successfully and is being prepared by the pharmacy."
-                    : isFailed
-                        ? "Your transaction could not be completed. Please check your details or try another payment method."
-                        : "Your payment is currently awaiting confirmation from the payment gateway."
+                PaymentStatusMessage = message
             };
 
-            return View("~/Views/Checkout/Confirmation.cshtml", model);
+            return View(model);
         }
 
-        // POST: /Checkout/ProcessDirectPayment
-        [HttpPost]
-        public async Task<IActionResult> ProcessDirectPayment([FromBody] DirectPaymentRequest request)
+        private async Task<PaymentCheckoutViewModel?> BuildPaymentModelAsync(Guid orderId)
         {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(userId))
+            var userId = CurrentUserId;
+            if (string.IsNullOrWhiteSpace(userId) || orderId == Guid.Empty)
             {
-                return Unauthorized(new { message = "Authentication required." });
+                return null;
             }
 
             var order = await _context.Orders
+                .AsNoTracking()
                 .Include(o => o.Pharmacy)
                 .Include(o => o.OrderItems)
-                .FirstOrDefaultAsync(o => o.Id == request.OrderId && (o.CustomerId == userId || o.UserId == userId));
+                    .ThenInclude(i => i.Medicine)
+                .ThenInclude(m => m!.Manufacturer)
+                .FirstOrDefaultAsync(o => o.Id == orderId && (o.CustomerId == userId || o.UserId == userId));
 
             if (order == null)
             {
-                return NotFound(new { message = "Order not found." });
+                return null;
             }
 
-            string method = (request.Method ?? "COD").ToUpperInvariant();
-            string txId = "TXN-" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
-            string paymentStatus = method == "COD" ? "UNPAID" : "PAID";
+            var customer = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
 
-            order.PaymentMethod = method;
-            order.PaymentStatus = paymentStatus;
-            order.Status = "PENDING_APPROVAL";
-            order.DeliveryStatus = "PENDING";
-            if (!string.IsNullOrWhiteSpace(request.Address)) order.ShippingAddress = request.Address.Trim();
-            if (!string.IsNullOrWhiteSpace(request.Instructions)) order.Notes = request.Instructions.Trim();
+            var medicineIds = order.OrderItems.Select(i => i.MedicineId).Distinct().ToList();
+            var images = await _context.StorefrontProducts
+                .Where(p => p.PharmacyId == order.PharmacyId && p.MedicineId != null && medicineIds.Contains(p.MedicineId.Value))
+                .Select(p => new { p.MedicineId, p.ImageUrl })
+                .ToListAsync();
+            var imageByMedicine = images
+                .GroupBy(x => x.MedicineId!.Value)
+                .ToDictionary(g => g.Key, g => g.First().ImageUrl);
 
-            // Create Payment record
-            var payment = new Payment
-            {
-                Id = Guid.NewGuid(),
-                PharmacyId = order.PharmacyId,
-                OrderId = order.Id,
-                Amount = order.TotalAmount,
-                PaymentMethod = method,
-                Status = paymentStatus == "PAID" ? "SUCCEEDED" : "PENDING",
-                GatewayTransactionId = txId,
-                CreatedAt = DateTime.UtcNow
-            };
-            _context.Payments.Add(payment);
-
-            // If user checked "save payment method"
-            if (request.SaveMethod && !string.IsNullOrWhiteSpace(request.AccountNumber))
-            {
-                var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
-                if (user != null)
+            var items = order.OrderItems
+                .GroupBy(i => i.MedicineId)
+                .Select(group =>
                 {
-                    var saved = user.SavedPaymentMethods;
-                    string mfsType = method.Contains("BKASH") ? "BKASH" : (method.Contains("NAGAD") ? "NAGAD" : (method.Contains("ROCKET") ? "ROCKET" : "CARD"));
-                    saved.Add(new SavedPaymentMethodDto
+                    var first = group.First();
+                    var quantity = group.Sum(i => i.Quantity);
+
+                    return new PaymentCheckoutItemViewModel
                     {
-                        Type = mfsType,
-                        Title = $"{mfsType} ({request.AccountNumber.Trim()})",
-                        AccountNumber = request.AccountNumber.Trim(),
-                        Expiry = request.CardExpiry
-                    });
-                    user.SavedPaymentMethods = saved;
-                    await _context.SaveChangesAsync();
-                }
-            }
+                        MedicineName = first.Medicine?.BrandName ?? "Medicine",
+                        DosageForm = first.Medicine?.Unit ?? string.Empty,
+                        Strength = first.Medicine?.GenericName ?? string.Empty,
+                        Manufacturer = first.Medicine?.Manufacturer?.Name ?? string.Empty,
+                        PackagingNote = string.Empty,
+                        RequiresPrescription = first.Medicine?.RequiresPrescription == true,
+                        ImageUrl = imageByMedicine.TryGetValue(group.Key, out var url) ? url ?? string.Empty : string.Empty,
+                        Quantity = quantity,
+                        UnitPrice = first.UnitPrice,
+                        LineTotal = Math.Round(group.Sum(i => i.TotalPrice), 2)
+                    };
+                })
+                .OrderBy(i => i.MedicineName)
+                .ToList();
 
-            await _context.SaveChangesAsync();
-
-            return Ok(new
-            {
-                success = true,
-                redirectUrl = $"/Checkout/Confirmation?orderId={order.Id}&status={(paymentStatus == "PAID" ? "SUCCEEDED" : "PENDING")}&txId={txId}&paymentMethod={method}"
-            });
-        }
-
-        // POST: /Checkout/ReOrder
-        [HttpPost]
-        public async Task<IActionResult> ReOrder([FromForm] Guid orderId)
-        {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(userId)) return RedirectToAction("Login", "Account");
-
-            var pastOrder = await _context.Orders
-                .Include(o => o.OrderItems)
-                .FirstOrDefaultAsync(o => o.Id == orderId && (o.CustomerId == userId || o.UserId == userId));
-
-            if (pastOrder == null) return RedirectToAction("UserProfile", "Account");
-
-            var newOrderId = Guid.NewGuid();
-            var newOrder = new Order
-            {
-                Id = newOrderId,
-                PharmacyId = pastOrder.PharmacyId,
-                CustomerId = userId,
-                UserId = userId,
-                OrderNumber = "ORD-" + DateTime.UtcNow.ToString("yyMMdd") + "-" + Guid.NewGuid().ToString("N")[..4].ToUpper(),
-                OrderType = "B2C_ONLINE",
-                PaymentStatus = "UNPAID",
-                PaymentMethod = "ONLINE",
-                Status = "PENDING_APPROVAL",
-                DeliveryStatus = "PENDING",
-                Subtotal = pastOrder.Subtotal,
-                Tax = pastOrder.Tax,
-                Discount = pastOrder.Discount,
-                TotalAmount = pastOrder.TotalAmount,
-                ShippingAddress = pastOrder.ShippingAddress,
-                CreatedAt = DateTime.UtcNow
-            };
-
-            foreach (var item in pastOrder.OrderItems)
-            {
-                newOrder.OrderItems.Add(new OrderItem
+            var savedMethods = await _context.SavedPaymentMethods
+                .AsNoTracking()
+                .Where(s => s.UserId == userId)
+                .OrderByDescending(s => s.IsDefault)
+                .ThenBy(s => s.CreatedAt)
+                .Select(s => new SavedPaymentMethodOptionModel
                 {
-                    Id = Guid.NewGuid(),
-                    OrderId = newOrderId,
-                    MedicineId = item.MedicineId,
-                    BatchId = Guid.Empty,
-                    Quantity = item.Quantity,
-                    UnitPrice = item.UnitPrice,
-                    TotalPrice = item.TotalPrice,
-                    LineTotal = item.LineTotal
-                });
-            }
+                    Id = s.Id,
+                    Kind = s.Kind,
+                    Provider = s.Provider,
+                    Label = s.Label,
+                    AccountTail = s.AccountTail,
+                    IsDefault = s.IsDefault
+                })
+                .ToListAsync();
 
-            _context.Orders.Add(newOrder);
-            await _context.SaveChangesAsync();
-
-            TempData["SuccessMessage"] = $"Order #{pastOrder.OrderNumber} re-ordered! Review your items and complete payment.";
-            return RedirectToAction("Payment", new { orderId = newOrderId });
+            return new PaymentCheckoutViewModel
+            {
+                OrderId = order.Id,
+                OrderNumber = order.OrderNumber,
+                RequiresPrescription = items.Count > 0 && order.OrderItems.Any(i => i.Medicine?.RequiresPrescription == true),
+                CustomerName = customer?.FullName ?? (User.Identity?.Name ?? "Valued Customer"),
+                CustomerEmail = customer?.Email ?? string.Empty,
+                CustomerPhone = customer?.PhoneNumber ?? string.Empty,
+                ShippingAddress = order.ShippingAddress ?? string.Empty,
+                PharmacyName = order.Pharmacy?.Name ?? "MediGuard pharmacy",
+                PharmacyAddress = order.Pharmacy == null
+                    ? string.Empty
+                    : $"{order.Pharmacy.Address}, {order.Pharmacy.City}",
+                Items = items,
+                SavedMethods = savedMethods,
+                Subtotal = order.Subtotal,
+                DeliveryFee = order.DeliveryFee,
+                TotalAmount = order.TotalAmount
+            };
         }
 
-        // GET: /Checkout/Invoice/{orderId}
-        [HttpGet]
-        public async Task<IActionResult> Invoice(Guid orderId)
+        private static string NormaliseMethodLabel(string? fromRoute, string? fromPayment, string? fromOrder)
         {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (string.IsNullOrEmpty(userId)) return Challenge();
-
-            var order = await _context.Orders
-                .Include(o => o.Pharmacy)
-                .Include(o => o.OrderItems)
-                    .ThenInclude(oi => oi.Medicine)
-                .Include(o => o.Customer)
-                .Include(o => o.AssignedDeliveryman)
-                .FirstOrDefaultAsync(o => o.Id == orderId);
-
-            if (order == null) return NotFound();
-
-            var payment = await _context.Payments
-                .Where(p => p.OrderId == order.Id)
-                .OrderByDescending(p => p.CreatedAt)
-                .FirstOrDefaultAsync();
-
-            ViewBag.Payment = payment;
-            return View("~/Views/Checkout/Invoice.cshtml", order);
+            var value = (fromRoute ?? string.Empty).Trim().ToUpperInvariant();
+            return value switch
+            {
+                "COD" or "CASH" or "CASH_ON_DELIVERY" => "Cash on Delivery",
+                "BKASH" => "bKash",
+                "NAGAD" => "Nagad",
+                "ROCKET" => "Rocket",
+                "CARD" => "Card",
+                _ => string.Equals(fromPayment, SavedPaymentMethod.KindCard, StringComparison.OrdinalIgnoreCase)
+                        ? "Card"
+                        : (string.Equals(fromOrder, "CASH", StringComparison.OrdinalIgnoreCase)
+                            ? "Cash on Delivery"
+                            : "Online payment"),
+            };
         }
     }
 
-    public class DirectPaymentRequest
+    public class CheckoutFormModel
     {
         public Guid OrderId { get; set; }
-        public string Method { get; set; } = "COD"; // "COD", "BKASH", "NAGAD", "ROCKET", "CARD"
+        public string Method { get; set; } = "COD";
+        public string Fulfillment { get; set; } = "delivery";
         public string? Address { get; set; }
         public string? Phone { get; set; }
         public string? Instructions { get; set; }
-        public string? AccountNumber { get; set; }
-        public string? CardExpiry { get; set; }
+        public Guid? SavedMethodId { get; set; }
+        public string? WalletAccount { get; set; }
+        public string? CardNumber { get; set; }
         public bool SaveMethod { get; set; }
+        public string? MethodLabel { get; set; }
     }
 }

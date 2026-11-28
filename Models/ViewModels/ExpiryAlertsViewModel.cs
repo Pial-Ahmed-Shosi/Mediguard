@@ -14,6 +14,7 @@ namespace MediGuard.Models.ViewModels
     {
         public Guid BatchId { get; set; }
         public string BatchNumber { get; set; } = string.Empty;
+        public string MedicineName { get; set; } = string.Empty;
         public DateTime ExpiryDate { get; set; }
         public int DaysLeft { get; set; }
         public int Quantity { get; set; }
@@ -23,6 +24,8 @@ namespace MediGuard.Models.ViewModels
     {
         public Guid BatchId { get; set; }
         public string BatchNumber { get; set; } = string.Empty;
+        public string MedicineName { get; set; } = string.Empty;
         public int Quantity { get; set; }
+        public int Threshold { get; set; }
     }
 }

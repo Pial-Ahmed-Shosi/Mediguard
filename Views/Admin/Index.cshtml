@@ -1,0 +1,230 @@
+@model MediGuard.Models.ViewModels.AdminOverviewViewModel
+@using MediGuard.Models.ViewModels
+
+@{
+    ViewData["Title"] = "Platform overview";
+    var money = new Func<decimal, string>(amount => DashboardKpi.Bdt(amount));
+}
+
+<div class="rw">
+    <div class="container-xxl px-lg-4">
+
+        <!-- ===================== HERO ===================== -->
+        <section class="rw-hero">
+            <div class="rw-hero-main">
+                <div class="rw-avatar"><i class="bi bi-shield-lock" style="font-size:1.5rem;"></i></div>
+                <div style="min-width:0;">
+                    <div class="rw-hero-title">
+                        <h1>Platform overview</h1>
+                        <span class="rw-pill rw-pill-glass"><i class="bi bi-buildings"></i> Administration</span>
+                        <span class="rw-pill rw-pill-ok"><i class="bi bi-patch-check-fill"></i> All branches</span>
+                    </div>
+                    <div class="rw-hero-meta">
+                        <span><i class="bi bi-globe2"></i>Every tenant, order and payout</span>
+                        <span><i class="bi bi-shield-plus"></i><strong>@Model.MediPlusActiveCount</strong> Medi+ branches</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rw-hero-actions">
+                <a class="rw-btn rw-btn-light" asp-controller="User" asp-action="Index">
+                    <i class="bi bi-people"></i> User directory
+                </a>
+                <a class="rw-btn rw-btn-glass" asp-controller="Dashboard" asp-action="Index">
+                    <i class="bi bi-speedometer2"></i> My dashboard
+                </a>
+            </div>
+        </section>
+
+        <!-- ===================== KPI ===================== -->
+        <section class="rw-stats" aria-label="Platform metrics">
+            @foreach (var kpi in Model.Kpis)
+            {
+                var toneClass = kpi.Tone switch
+                {
+                    "success" => "rw-tone-success",
+                    "warning" => "rw-tone-warning",
+                    "danger" => "rw-tone-danger",
+                    _ => "rw-tone-neutral"
+                };
+
+                if (string.IsNullOrWhiteSpace(kpi.Url))
+                {
+                    <div class="rw-stat @toneClass">
+                        <span class="rw-stat-icon"><i class="bi @kpi.Icon"></i></span>
+                        <span class="rw-stat-body">
+                            <span class="rw-stat-value">@kpi.Value</span>
+                            <span class="rw-stat-label">@kpi.Label</span>
+                        </span>
+                    </div>
+                }
+                else
+                {
+                    <a class="rw-stat @toneClass" href="@kpi.Url">
+                        <span class="rw-stat-icon"><i class="bi @kpi.Icon"></i></span>
+                        <span class="rw-stat-body">
+                            <span class="rw-stat-value">@kpi.Value</span>
+                            <span class="rw-stat-label">@kpi.Label</span>
+                        </span>
+                        <i class="bi bi-arrow-right rw-stat-arrow"></i>
+                    </a>
+                }
+            }
+        </section>
+
+        <!-- ===================== BRANCHES + ROLES ===================== -->
+        <section class="rw-section">
+            <div class="rw-section-head">
+                <div>
+                    <h2><i class="bi bi-buildings"></i> Branches</h2>
+                    <p class="rw-section-sub">Every pharmacy on the platform, with its own trading figures.</p>
+                </div>
+                <span class="rw-count">@Model.Pharmacies.Count branches</span>
+            </div>
+
+            <div class="rw-split">
+                <div class="rw-card" style="overflow-x:auto;">
+                    @if (Model.Pharmacies.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No pharmacies have been registered yet.</p>
+                    }
+                    else
+                    {
+                        <table class="rw-table">
+                            <thead>
+                                <tr>
+                                    <th>Branch</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Staff</th>
+                                    <th class="text-end">Orders</th>
+                                    <th class="text-end">Revenue</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var pharmacy in Model.Pharmacies)
+                                {
+                                    <tr>
+                                        <td>
+                                            <span class="rw-cell-title">@pharmacy.Name</span>
+                                            <span class="rw-cell-sub">
+                                                @(string.IsNullOrWhiteSpace(pharmacy.City) ? "No city" : pharmacy.City)
+                                                @if (!string.IsNullOrWhiteSpace(pharmacy.LicenseNumber))
+                                                {
+                                                    <text> &middot; @pharmacy.LicenseNumber</text>
+                                                }
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="rw-badge @(pharmacy.IsOpen ? "is-ok" : "is-off")">
+                                                <i class="bi @(pharmacy.IsOpen ? "bi-door-open" : "bi-door-closed")"></i>
+                                                @(pharmacy.IsOpen ? "Open" : "Closed")
+                                            </span>
+                                            @if (pharmacy.IsMediPlusActive)
+                                            {
+                                                <span class="rw-badge is-brand"><i class="bi bi-shield-plus"></i> Medi+</span>
+                                            }
+                                        </td>
+                                        <td class="text-end">@pharmacy.StaffCount</td>
+                                        <td class="text-end">@pharmacy.OrderCount</td>
+                                        <td class="text-end rw-cell-strong">@money(pharmacy.Revenue)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+
+                <div class="rw-card">
+                    <h3 class="rw-card-title"><i class="bi bi-people"></i> Users by role</h3>
+                    @if (Model.Roles.Count == 0)
+                    {
+                        <p class="text-muted mb-0">No accounts yet.</p>
+                    }
+                    else
+                    {
+                        <ul class="rw-list">
+                            @foreach (var role in Model.Roles)
+                            {
+                                <li class="rw-list-row">
+                                    <span class="rw-cell-title">@role.Role</span>
+                                    <span class="rw-list-value">
+                                        <strong>@role.ActiveCount</strong>
+                                        <span class="rw-cell-sub">/ @role.Count active</span>
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </div>
+        </section>
+
+        <!-- ===================== RECENT ORDERS ===================== -->
+        <section class="rw-section">
+            <div class="rw-section-head">
+                <div>
+                    <h2><i class="bi bi-receipt"></i> Latest orders</h2>
+                    <p class="rw-section-sub">The eight most recent transactions across all branches.</p>
+                </div>
+                <a class="rw-count" asp-controller="Audit" asp-action="Index">Open audit log</a>
+            </div>
+
+            <div class="rw-card" style="overflow-x:auto;">
+                @if (Model.RecentOrders.Count == 0)
+                {
+                    <p class="text-muted mb-0">No orders recorded yet.</p>
+                }
+                else
+                {
+                    <table class="rw-table">
+                        <thead>
+                            <tr>
+                                <th>Order</th>
+                                <th>Branch</th>
+                                <th>Status</th>
+                                <th>Payment</th>
+                                <th class="text-end">Total</th>
+                                <th class="text-end">Placed</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var order in Model.RecentOrders)
+                            {
+                                <tr>
+                                    <td class="rw-cell-strong">#@order.OrderNumber</td>
+                                    <td>@order.PharmacyName</td>
+                                    <td>
+                                        <span class="rw-badge is-neutral">@(order.OrderStatus ?? "PENDING")</span>
+                                    </td>
+                                    <td>
+                                        <span class="rw-badge @(order.PaymentStatus == "PAID" ? "is-ok" : "is-warn")">
+                                            @order.PaymentStatus
+                                        </span>
+                                    </td>
+                                    <td class="text-end rw-cell-strong">@money(order.TotalAmount)</td>
+                                    <td class="text-end rw-cell-sub">@order.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </section>
+
+        <div class="rw-note">
+            <i class="bi bi-shield-check"></i>
+            <div>
+                <strong>Platform-level access</strong>
+                Actions here affect every branch. Changes to users, roles and payment
+                gateways are recorded in the audit log.
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Styles {
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/role-workspace.css" asp-append-version="true" />
+}

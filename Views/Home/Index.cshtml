@@ -263,15 +263,15 @@
             font-size: 1.1rem;
         }
 
-    .chip-top-right {
-        top: 8%;
-        right: 4%;
+    .chip-top-left {
+        top: 3%;          /* moved a little higher */
+        left: 4%;
         animation-delay: 0.4s;
     }
 
-    .chip-bottom-left {
+    .chip-bottom-right {
         bottom: 10%;
-        left: 2%;
+        right: 2%;
         animation-delay: 1s;
     }
 
@@ -507,19 +507,8 @@
                 <h1 class="hero-title">Your Health,<br><span style="color: #38bdf8;">Our Responsibility</span></h1>
                 <p class="hero-subtitle">Order medicines, healthcare products, and bulk supply items directly near you — with real-time inventory, expiry alerts, and trusted pharmacies.</p>
 
-                <!-- Search Box -->
-                <div class="hero-search-bar d-flex align-items-center">
-                    <i class="bi bi-search text-muted fs-5 ms-3 me-2"></i>
-                    <input type="text" class="form-control border-0 shadow-none" id="homeSearchInput" placeholder="Search medicine, batch number...">
-                    <button class="btn btn-search flex-shrink-0" type="button" onclick="executeSearch()">Search</button>
-                </div>
-
                 <!-- Mini stats -->
                 <div class="hero-mini-stats">
-                    <div>
-                        <div class="stat-num">500+</div>
-                        <div class="stat-label">Partner Pharmacies</div>
-                    </div>
                     <div>
                         <div class="stat-num">24/7</div>
                         <div class="stat-label">Order &amp; Pickup</div>
@@ -536,11 +525,11 @@
                 <div class="hero-image-stage">
                     <div class="glow-ring"></div>
                     <img src="/images/Medi imag.PNG" alt="MediGuard Features" class="hero-display-image">
-                    <div class="hero-float-chip chip-top-right">
-                        <i class="bi bi-shield-check"></i> Inventory Guard
-                    </div>
-                    <div class="hero-float-chip chip-bottom-left">
+                    <div class="hero-float-chip chip-top-left">
                         <i class="bi bi-truck"></i> Home Delivery
+                    </div>
+                    <div class="hero-float-chip chip-bottom-right">
+                        <i class="bi bi-shield-check"></i> Inventory Guard
                     </div>
                 </div>
             </div>

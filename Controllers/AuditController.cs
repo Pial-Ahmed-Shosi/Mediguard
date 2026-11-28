@@ -6,12 +6,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MediGuard.Data;
+using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
 
 namespace MediGuard.Controllers
 {
-    [Authorize(Roles = "Manager")]
+    [Authorize(Roles = "Pharmacy Manager,Manager,Pharmacist,Admin")]
     public class AuditController : Controller
     {
         private readonly IAuditLogService _auditLogService;
@@ -49,22 +50,32 @@ namespace MediGuard.Controllers
             string? actionType)
         {
             var pharmacyId = GetCurrentTenantId();
-            if (pharmacyId == Guid.Empty)
+            var isAdmin = User.IsInRole(ApplicationRoles.Admin);
+
+            // Branch staff must belong to a branch. A platform administrator has none by
+            // design and reviews the whole installation, so it is scoped to every tenant.
+            if (pharmacyId == Guid.Empty && !isAdmin)
             {
-                return Unauthorized();
+                TempData["ErrorMessage"] =
+                    "Your account is not linked to a branch, so there is no audit trail to show.";
+                return RedirectToAction("Index", "Dashboard");
             }
+
+            Guid? scope = pharmacyId == Guid.Empty ? null : pharmacyId;
 
             var model = new AuditLogPageViewModel
             {
                 StartDate = startDate,
                 EndDate = endDate,
                 SelectedUserId = userId,
-                SelectedAction = actionType
+                SelectedAction = actionType,
+                IsPlatformScope = !scope.HasValue
             };
 
-            // Load audit entries scoped strictly to the current authenticated tenant
+            // Load audit entries scoped strictly to the current authenticated tenant,
+            // or across all tenants for an administrator.
             var logs = await _auditLogService.GetAuditLogsAsync(
-                pharmacyId, startDate, endDate, userId, actionType);
+                scope, startDate, endDate, userId, actionType);
 
             model.Entries = logs.Select(l => new AuditLogEntryViewModel
             {
@@ -76,14 +87,20 @@ namespace MediGuard.Controllers
                 ActionType = l.Action,
                 EntityName = l.EntityName,
                 IpAddress = l.IpAddress ?? "N/A",
+                BranchName = l.Pharmacy?.Name,
                 OldValuesJson = l.OldValuesJson,
                 NewValuesJson = l.NewValuesJson
             }).ToList();
 
-            // Load tenant users for filter options
-            model.Users = await _context.Users
-                .AsNoTracking()
-                .Where(u => u.PharmacyId == pharmacyId)
+            // Load users for the filter options, tenant-scoped unless reviewing the platform.
+            var userQuery = _context.Users.AsNoTracking();
+            if (scope.HasValue)
+            {
+                var tenantId = scope.Value;
+                userQuery = userQuery.Where(u => u.PharmacyId == tenantId);
+            }
+
+            model.Users = await userQuery
                 .OrderBy(u => u.FullName)
                 .Select(u => new AuditUserOptionViewModel
                 {

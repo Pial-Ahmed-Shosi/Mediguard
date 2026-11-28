@@ -31,6 +31,10 @@ namespace MediGuard.Models.ViewModels
         [Display(Name = "Selling Price Per Unit")]
         public decimal SellingPricePerUnit { get; set; }
 
+        [Range(1, 100000, ErrorMessage = "Low stock threshold must be at least 1.")]
+        [Display(Name = "Low Stock Alert Threshold")]
+        public int LowStockThreshold { get; set; } = 20;
+
         [Required(ErrorMessage = "Manufacturing date is required.")]
         [DataType(DataType.Date)]
         [Display(Name = "Manufacturing Date")]

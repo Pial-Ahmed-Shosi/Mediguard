@@ -1,0 +1,218 @@
+@model MediGuard.Models.ViewModels.B2BSettingsViewModel
+@{
+    ViewData["Title"] = "B2B Settings";
+    var status = (Model.B2BStatus ?? "NONE").ToUpperInvariant();
+}
+
+<div class="rw">
+    <div class="container-xxl px-lg-4">
+
+        <!-- ===================== HERO ===================== -->
+        <section class="rw-hero">
+            <div class="rw-hero-main">
+                <div class="rw-avatar"><i class="bi bi-shield-plus" style="font-size:1.5rem;"></i></div>
+                <div style="min-width:0;">
+                    <div class="rw-hero-title">
+                        <h1>Medi+ B2B Settings</h1>
+                        <span class="rw-pill rw-pill-glass"><i class="bi bi-buildings"></i> @Model.PharmacyName</span>
+                        <span class="rw-pill rw-pill-glass"><i class="bi bi-activity"></i> Status: @status</span>
+                    </div>
+                    <div class="rw-hero-meta">
+                        <span><i class="bi bi-diagram-3"></i> Apply for inter-pharmacy B2B access and manage your partner API key</span>
+                        <span><i class="bi bi-key"></i> Keys are hashed at rest &mdash; the raw key is shown only once</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rw-hero-actions">
+                <a class="rw-btn rw-btn-glass" asp-controller="Dashboard" asp-action="Index">
+                    <i class="bi bi-speedometer2"></i> My dashboard
+                </a>
+            </div>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(Model.B2BNotice))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-ok" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-check-circle"></i> @Model.B2BNotice
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(Model.B2BError))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-off" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-exclamation-triangle"></i> @Model.B2BError
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Model.NewlyGeneratedRawKey))
+        {
+            <!-- ============ ONE-TIME RAW KEY ============ -->
+            <section class="rw-section" style="padding-block:0 0;">
+                <div class="rw-card" style="border-left:4px solid #198754;">
+                    <h3><i class="bi bi-key-fill text-success"></i> New API key &mdash; copy it now</h3>
+                    <p class="rw-section-sub mb-2">
+                        This is the only time the full key will be displayed. Store it safely in your ERP/POS configuration.
+                    </p>
+                    <div class="input-group">
+                        <input type="text" class="form-control font-monospace bg-light" id="rawApiKey" value="@Model.NewlyGeneratedRawKey" readonly>
+                        <button class="btn btn-outline-success" type="button" id="copyRawKey"><i class="bi bi-clipboard"></i> Copy</button>
+                    </div>
+                </div>
+            </section>
+        }
+
+        @if (status is "NONE" or "REJECTED")
+        {
+            <!-- ===================== APPLICATION FORM ===================== -->
+            <section class="rw-section">
+                <div class="rw-section-head">
+                    <div>
+                        <h2><i class="bi bi-file-earmark-plus"></i> Apply for B2B access</h2>
+                        <p class="rw-section-sub">
+                            @(status == "REJECTED"
+                                ? "Your previous application was rejected. Review the details and submit a new application."
+                                : "Submit your business documents; a platform admin will review and activate the connection.")
+                        </p>
+                    </div>
+                </div>
+
+                <div class="rw-card">
+                    <form asp-controller="Pharmacy" asp-action="RequestB2B" method="post">
+                        @Html.AntiForgeryToken()
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="BusinessRegistrationNumber">Business Registration Number *</label>
+                                <input class="form-control" id="BusinessRegistrationNumber" name="BusinessRegistrationNumber"
+                                       value="@Model.BusinessRegistrationNumber" maxlength="100" required
+                                       placeholder="e.g. BR-198842" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="LicenseNumber">Drug License Number *</label>
+                                <input class="form-control" id="LicenseNumber" name="LicenseNumber"
+                                       value="@Model.LicenseNumber" maxlength="100" required
+                                       placeholder="e.g. DLH-CTX-2024-118" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="WebhookUrl">ERP/POS Webhook URL (optional)</label>
+                                <input class="form-control" id="WebhookUrl" name="WebhookUrl"
+                                       value="@Model.WebhookUrl" maxlength="500"
+                                       placeholder="https://erp.yourpharmacy.com/hooks/mediguard-b2b" />
+                                <div class="form-text">Order and delivery events will be POSTed here once integrations go live.</div>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="rw-btn rw-btn-light">
+                                    <i class="bi bi-send"></i> Submit Application
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        }
+        else if (status == "PENDING")
+        {
+            <!-- ===================== AWAITING REVIEW ===================== -->
+            <section class="rw-section">
+                <div class="rw-card text-center" style="padding:2.5rem 1.5rem;">
+                    <i class="bi bi-hourglass-split" style="font-size:2.5rem;color:#ffc107;"></i>
+                    <h3 class="mt-3">Application under review</h3>
+                    <p class="text-muted mb-1">
+                        Your B2B access request has been submitted and is waiting for a platform admin to approve it.
+                    </p>
+                    <p class="rw-cell-sub mb-0">
+                        Reference: BR &mdash; @((Model.BusinessRegistrationNumber ?? "—").ToUpperInvariant())
+                    </p>
+                </div>
+            </section>
+        }
+        else if (status == "ACTIVE")
+        {
+            <!-- ===================== ACTIVE CONNECTION ===================== -->
+            <section class="rw-section">
+                <div class="rw-section-head">
+                    <div>
+                        <h2><i class="bi bi-plug"></i> Partner API key</h2>
+                        <p class="rw-section-sub">Use this key in the <code>X-MediGuard-API-Key</code> header to call the B2B REST endpoints.</p>
+                    </div>
+                </div>
+
+                <div class="rw-card">
+                    @if (string.IsNullOrWhiteSpace(Model.ActiveKeyPrefix))
+                    {
+                        <p class="text-muted mb-3"><i class="bi bi-info-circle me-1"></i>No API key has been generated yet.</p>
+                    }
+                    else
+                    {
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-6">
+                                <label class="form-label">Key (prefix only)</label>
+                                <input type="text" class="form-control font-monospace bg-light" value="@Model.ActiveKeyPrefix..." readonly>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Created</label>
+                                <div class="rw-cell-sub">@Model.ActiveKeyCreatedAt?.ToString("dd MMM yyyy")</div>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Last used</label>
+                                <div class="rw-cell-sub">@(Model.ActiveKeyLastUsedAt?.ToString("dd MMM yyyy HH:mm 'UTC'") ?? "Never")</div>
+                            </div>
+                        </div>
+                        <p class="rw-cell-sub mt-2 mb-0">
+                            <i class="bi bi-lock me-1"></i>For security the full key cannot be recovered. Regenerate to issue a new one.
+                        </p>
+                    }
+
+                    <hr />
+                    <div class="d-flex flex-wrap gap-2">
+                        <form asp-controller="Pharmacy" asp-action="RegenerateB2BKey" method="post" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="rw-btn rw-btn-light">
+                                <i class="bi bi-arrow-repeat"></i> Regenerate Key
+                            </button>
+                        </form>
+                        <form asp-controller="Pharmacy" asp-action="RevokeB2BKey" method="post" class="d-inline"
+                              onsubmit="return confirm('Revoke the active API key? Integrations using it will stop working immediately.');">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="rw-btn rw-btn-glass">
+                                <i class="bi bi-slash-circle"></i> Revoke Key
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <div class="rw-note">
+            <i class="bi bi-shield-lock"></i>
+            <div>
+                <strong>How activation works</strong>
+                Applications are reviewed by the platform administration team. Once approved, an API key is issued and your
+                pharmacy can transact on the B2B network and integrate external ERP/POS systems.
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        document.getElementById('copyRawKey')?.addEventListener('click', function () {
+            const input = document.getElementById('rawApiKey');
+            if (!input) return;
+            navigator.clipboard.writeText(input.value).then(() => {
+                this.innerHTML = '<i class="bi bi-check-lg"></i> Copied';
+                setTimeout(() => { this.innerHTML = '<i class="bi bi-clipboard"></i> Copy'; }, 2000);
+            });
+        });
+    </script>
+}
+
+@section Styles {
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/role-workspace.css" asp-append-version="true" />
+}

@@ -61,15 +61,9 @@ namespace MediGuard.Services
 
         public async Task<(bool IsSuccess, string? ErrorMessage, ClaimsPrincipal? Principal)> AuthenticateUserAsync(string email, string password)
         {
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                return (false, "Email is required.", null);
-            }
-
-            string cleanEmail = email.Trim().ToLowerInvariant();
             var user = await _context.Users
                 .Include(u => u.Pharmacy)
-                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail);
+                .FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == email.ToLower());
 
             if (user == null)
             {
@@ -88,11 +82,23 @@ namespace MediGuard.Services
             }
 
             var roles = await _userManager.GetRolesAsync(user);
-            string primaryRole = roles.FirstOrDefault() ?? user.Role ?? "Customer";
-            if (string.Equals(primaryRole, "Regular User", StringComparison.OrdinalIgnoreCase))
+            var canonicalRoles = roles
+                .Append(user.Role)
+                .Select(ApplicationRoles.Normalize)
+                .Where(r => !string.IsNullOrEmpty(r))
+                .Select(r => r!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            // Accounts created through self-registration only stored the Role string, so
+            // promote it to a real Identity role on first successful login.
+            var missingRoles = canonicalRoles.Where(r => !roles.Contains(r)).ToList();
+            if (missingRoles.Count > 0 && ApplicationRoles.All.Contains(missingRoles.First()))
             {
-                primaryRole = "Customer";
+                await _userManager.AddToRoleAsync(user, missingRoles.First());
             }
+
+            string primaryRole = canonicalRoles.FirstOrDefault() ?? ApplicationRoles.Customer;
 
             // Enforce domain check on login for managers
             if (primaryRole.Contains("Manager", StringComparison.OrdinalIgnoreCase) && user.Pharmacy != null)
@@ -116,22 +122,15 @@ namespace MediGuard.Services
                 new Claim(ClaimTypes.NameIdentifier, user.Id),
                 new Claim(ClaimTypes.Name, displayName),
                 new Claim(ClaimTypes.Email, user.Email!),
-                new Claim(ClaimTypes.Role, primaryRole),
                 new Claim("PharmacyId", user.PharmacyId?.ToString() ?? string.Empty),
                 new Claim("IsMediPlusActive", isMediPlusActive.ToString().ToLower())
             };
 
-            foreach (var r in roles)
+            // One role claim per canonical role so IsInRole matches both the stored string
+            // and the promoted Identity role regardless of which spelling a view checks.
+            foreach (var role in canonicalRoles)
             {
-                if (!claims.Any(c => c.Type == ClaimTypes.Role && c.Value.Equals(r, StringComparison.OrdinalIgnoreCase)))
-                {
-                    claims.Add(new Claim(ClaimTypes.Role, r));
-                }
-            }
-
-            if (!string.IsNullOrEmpty(user.SecurityStamp))
-            {
-                claims.Add(new Claim("AspNet.Identity.SecurityStamp", user.SecurityStamp));
+                claims.Add(new Claim(ClaimTypes.Role, role));
             }
 
             var identity = new ClaimsIdentity(claims, IdentityConstants.ApplicationScheme);
@@ -152,6 +151,22 @@ namespace MediGuard.Services
                 return (false, "A user with this email address already exists.");
             }
 
+            // Pharmacies.Domain and Pharmacies.LicenseNumber both have unique indexes. Checking
+            // them here turns a duplicate into a readable field message instead of letting the
+            // insert fail with "an error occurred while saving the entity changes".
+            var cleanDomain = model.PharmacyDomain.TrimStart('@').Trim().ToLower();
+            var licenseNumber = model.LicenseNumber.Trim();
+
+            if (await _context.Pharmacies.AnyAsync(p => p.Domain == cleanDomain))
+            {
+                return (false, $"The pharmacy domain \"{cleanDomain}\" is already registered.");
+            }
+
+            if (await _context.Pharmacies.AnyAsync(p => p.LicenseNumber == licenseNumber))
+            {
+                return (false, $"License number \"{licenseNumber}\" already belongs to a registered pharmacy.");
+            }
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -159,11 +174,13 @@ namespace MediGuard.Services
                 {
                     Id = Guid.NewGuid(),
                     Name = model.PharmacyName,
-                    Domain = model.PharmacyDomain.TrimStart('@').Trim().ToLower(),
-                    LicenseNumber = model.LicenseNumber,
+                    Domain = cleanDomain,
+                    LicenseNumber = licenseNumber,
                     Address = model.Address,
                     City = model.City,
                     IsMediPlusActive = false,
+                    // Held out of the network until an Admin approves the application.
+                    IsActive = false,
                     CreatedAt = DateTime.UtcNow
                 };
 
@@ -184,7 +201,8 @@ namespace MediGuard.Services
                     PersonalInfoNote = model.PersonalInfoNote,
                     PharmacyId = pharmacy.Id,
                     Role = "Pharmacy Manager",
-                    IsActive = true,
+                    // Pending admin approval; login is blocked until an Admin approves.
+                    IsActive = false,
                     EmailConfirmed = true,
                     CreatedAt = DateTime.UtcNow
                 };
@@ -205,6 +223,19 @@ namespace MediGuard.Services
 
                 await transaction.CommitAsync();
                 return (true, null);
+            }
+            catch (DbUpdateException ex)
+            {
+                await transaction.RollbackAsync();
+                // A race between the duplicate checks above and the insert still ends on a
+                // Postgres unique_violation (23505); say which field collided.
+                var detail = ex.InnerException?.Message ?? ex.Message;
+                if (detail.Contains("idx_pharmacies_domain") || detail.Contains("23505"))
+                {
+                    return (false, $"The pharmacy domain \"{cleanDomain}\" or license number \"{licenseNumber}\" is already registered.");
+                }
+
+                return (false, "Could not save the pharmacy. Please check the details and try again.");
             }
             catch (Exception ex)
             {

@@ -11,6 +11,12 @@ namespace MediGuard.Models
         [Required]
         public Guid PharmacyId { get; set; }
 
+        /// <summary>
+        /// Catalog medicine this listing sells. Orders and stock movements are always
+        /// written against the medicine, not the listing row.
+        /// </summary>
+        public Guid? MedicineId { get; set; }
+
         public Guid? CategoryId { get; set; }
 
         [Required, MaxLength(150)]
@@ -35,6 +41,8 @@ namespace MediGuard.Models
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public Pharmacy? Pharmacy { get; set; }
+
+        public Medicine? Medicine { get; set; }
 
         public Category? Category { get; set; }
     }

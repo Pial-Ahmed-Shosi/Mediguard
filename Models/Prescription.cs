@@ -45,6 +45,11 @@ namespace MediGuard.Models
         [Column("notes")]
         public string? Notes { get; set; }
 
+        /// <summary>Free-text message the customer typed when uploading, shown to the reviewing pharmacist.</summary>
+        [MaxLength(1000)]
+        [Column("customer_note")]
+        public string? CustomerNote { get; set; }
+
         [MaxLength(450)]
         [Column("verified_by")]
         public string? VerifiedById { get; set; }

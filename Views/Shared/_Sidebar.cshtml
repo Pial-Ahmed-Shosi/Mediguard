@@ -1,0 +1,104 @@
+@using MediGuard.Middlewares
+@using MediGuard.Models
+
+@{
+    var currentController = ViewContext.RouteData.Values["Controller"]?.ToString() ?? "";
+    var currentAction = ViewContext.RouteData.Values["Action"]?.ToString() ?? "";
+    var authenticated = User.Identity?.IsAuthenticated == true;
+
+    var role = authenticated
+        ? ViewContext.HttpContext.Items[TenantRbacMiddleware.UserRoleKey] as string ?? ApplicationRoles.Customer
+        : null;
+
+    var permissions = authenticated
+        ? ViewContext.HttpContext.Items[TenantRbacMiddleware.UserPermissionsKey] as HashSet<string>
+            ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    bool Has(string permission) => permissions.Contains(permission);
+
+    string SidebarLink(string controller, string action, string label, string icon)
+    {
+        var isActive = string.Equals(currentController, controller, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(currentAction, action, StringComparison.OrdinalIgnoreCase);
+        var activeClass = isActive ? " active" : "";
+        return $"<a class=\"sb-link{activeClass}\" href=\"/{controller}/{action}\"><i class=\"bi {icon}\"></i><span>{label}</span></a>";
+    }
+
+    var menu = new List<(string Controller, string Action, string Label, string Icon)>();
+
+    if (authenticated)
+    {
+        switch (role)
+        {
+            case ApplicationRoles.Customer:
+                menu.Add(("Storefront", "Index", "Find Medicines", "bi-search"));
+                menu.Add(("Cart", "Index", "Cart", "bi-cart3"));
+                menu.Add(("Order", "Index", "My Orders", "bi-bag-check"));
+                menu.Add(("Prescription", "MyPrescriptions", "My Prescriptions", "bi-file-earmark-medical"));
+                menu.Add(("Prescription", "Upload", "Upload Prescription", "bi-cloud-upload"));
+                break;
+
+            case ApplicationRoles.PharmacyManager:
+                if (Has(PermissionCodes.PosSell)) { menu.Add(("POS", "Index", "POS Counter", "bi-cart3")); }
+                menu.Add(("Order", "Queue", "Order Queue", "bi-list-task"));
+                menu.Add(("Delivery", "Index", "Deliveries", "bi-truck"));
+                if (Has(PermissionCodes.InventoryView)) { menu.Add(("Inventory", "Index", "Inventory", "bi-boxes")); }
+                menu.Add(("Inventory", "CreateBatch", "Add Batch", "bi-box-seam"));
+                menu.Add(("Medicine", "Index", "Medicines", "bi-capsule"));
+                menu.Add(("Category", "Index", "Categories", "bi-tags"));
+                menu.Add(("Manufacturer", "Index", "Manufacturers", "bi-building-gear"));
+                menu.Add(("Prescription", "PendingQueue", "Prescriptions", "bi-file-earmark-medical"));
+                menu.Add(("User", "Index", "Staff", "bi-people"));
+                if (Has(PermissionCodes.B2BMediPlusAccess)) { menu.Add(("MediPlusB2B", "Create", "Medi+ B2B", "bi-shield-plus")); }
+                if (Has(PermissionCodes.B2BMediPlusAccess)) { menu.Add(("Pharmacy", "B2BSettings", "B2B Settings", "bi-plug")); }
+                if (Has(PermissionCodes.BranchOpenClose)) { menu.Add(("Branch", "Index", "Branch Status", "bi-shop")); }
+                menu.Add(("Notification", "BranchAlerts", "Stock Alerts", "bi-bell"));
+                menu.Add(("Audit", "Index", "Reports", "bi-journal-text"));
+                break;
+
+            case ApplicationRoles.Pharmacist:
+                menu.Add(("Prescription", "PendingQueue", "Verify Prescriptions", "bi-file-earmark-medical"));
+                menu.Add(("Inventory", "Index", "Inventory", "bi-boxes"));
+                menu.Add(("Medicine", "Index", "Medicines", "bi-capsule"));
+                menu.Add(("Notification", "BranchAlerts", "Stock Alerts", "bi-bell"));
+                menu.Add(("Notification", "ExpiredMedicines", "Expiry Alerts", "bi-calendar-x"));
+                break;
+
+            case ApplicationRoles.Cashier:
+                if (Has(PermissionCodes.PosSell)) { menu.Add(("POS", "Index", "POS Counter", "bi-cart3")); }
+                menu.Add(("Inventory", "Index", "Stock Lookup", "bi-boxes"));
+                break;
+
+            case ApplicationRoles.Deliveryman:
+                menu.Add(("Deliveryman", "Index", "My Deliveries", "bi-truck"));
+                break;
+
+            case ApplicationRoles.Admin:
+                menu.Add(("Admin", "Index", "Platform", "bi-buildings"));
+                menu.Add(("Admin", "PendingPharmacies", "Approvals", "bi-clipboard-check"));
+                menu.Add(("Admin", "B2BRequests", "B2B Requests", "bi-shield-plus"));
+                menu.Add(("User", "Index", "Users", "bi-people"));
+                menu.Add(("Admin", "MediPlusConfig", "Gateways", "bi-credit-card"));
+                menu.Add(("Audit", "Index", "Audit Log", "bi-shield-check"));
+                menu.Add(("Notification", "Index", "Alerts", "bi-bell"));
+                break;
+        }
+    }
+}
+
+@if (authenticated && menu.Count > 0)
+{
+    <aside class="sb-sidebar">
+        <div class="sb-header">
+            <i class="bi bi-grid-3x3-gap-fill"></i>
+            <span>Navigation</span>
+        </div>
+        <nav class="sb-nav">
+            @foreach (var item in menu)
+            {
+                @Html.Raw(SidebarLink(item.Controller, item.Action, item.Label, item.Icon))
+            }
+        </nav>
+    </aside>
+}

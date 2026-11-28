@@ -81,6 +81,10 @@ namespace MediGuard.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("ProfilePhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -218,6 +222,40 @@ namespace MediGuard.Migrations
                     b.ToTable("batches");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.CartLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StorefrontProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StorefrontProductId");
+
+                    b.HasIndex("UserId", "StorefrontProductId")
+                        .IsUnique()
+                        .HasDatabaseName("idx_cart_items_user_product");
+
+                    b.ToTable("cart_items", (string)null);
+                });
+
             modelBuilder.Entity("MediGuard.Models.Category", b =>
                 {
                     b.Property<Guid>("Id")
@@ -252,50 +290,90 @@ namespace MediGuard.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
+                        .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
-                    b.Property<DateTime>("AssignedAt")
+                    b.Property<DateTime?>("AssignedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("assigned_at")
                         .HasDefaultValueSql("NOW()");
 
                     b.Property<string>("CancellationReason")
                         .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancellation_reason");
 
                     b.Property<DateTime?>("CompletedAt")
-                        .HasColumnType("TIMESTAMPTZ");
+                        .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("completed_at");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<string>("DeliveryAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("delivery_address");
 
                     b.Property<string>("DeliveryType")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
-                        .HasDefaultValue("B2C");
+                        .HasDefaultValue("B2C")
+                        .HasColumnName("delivery_type");
 
                     b.Property<string>("DeliverymanId")
-                        .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
+                        .HasColumnName("deliveryman_id");
 
                     b.Property<Guid>("OrderId")
-                        .HasColumnType("uuid");
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
+
+                    b.Property<Guid>("PharmacyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pharmacy_id");
+
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("recipient_name");
+
+                    b.Property<string>("RecipientPhone")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("recipient_phone");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasDefaultValue("PENDING");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("NOW()");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DeliverymanId");
+                    b.HasIndex("DeliverymanId", "Status")
+                        .HasDatabaseName("idx_deliveries_deliveryman_status");
 
                     b.HasIndex("OrderId", "Status")
                         .HasDatabaseName("idx_deliveries_order_status");
+
+                    b.HasIndex("PharmacyId", "Status")
+                        .HasDatabaseName("idx_deliveries_pharmacy_status");
 
                     b.ToTable("deliveries", (string)null);
                 });
@@ -423,6 +501,10 @@ namespace MediGuard.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -532,6 +614,11 @@ namespace MediGuard.Migrations
 
                     b.Property<string>("CustomerId")
                         .HasColumnType("text");
+
+                    b.Property<decimal>("DeliveryFee")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0.00m);
 
                     b.Property<string>("DeliveryStatus")
                         .IsRequired()
@@ -750,9 +837,9 @@ namespace MediGuard.Migrations
 
                     b.ToTable("payments", null, t =>
                         {
-                            t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK')");
+                            t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK', 'CASH')");
 
-                            t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED')");
+                            t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED', 'PAID')");
                         });
                 });
 
@@ -830,6 +917,18 @@ namespace MediGuard.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("B2BRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("B2BStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("BusinessRegistrationNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("City")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -843,7 +942,19 @@ namespace MediGuard.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsB2BEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsB2BRequested")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsMediPlusActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOpen")
                         .HasColumnType("boolean");
 
                     b.Property<string>("LicenseNumber")
@@ -859,7 +970,17 @@ namespace MediGuard.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<DateTime?>("OpenStatusChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("WebhookUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("B2BStatus")
+                        .HasDatabaseName("idx_pharmacies_b2b_status");
 
                     b.HasIndex("Domain")
                         .IsUnique()
@@ -871,62 +992,141 @@ namespace MediGuard.Migrations
                     b.ToTable("Pharmacies");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.PharmacyApiKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ApiKeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("api_key_hash");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("KeyPrefix")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key_prefix");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<Guid>("PharmacyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pharmacy_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApiKeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("idx_pharmacy_api_keys_hash");
+
+                    b.HasIndex("PharmacyId", "IsActive")
+                        .HasDatabaseName("idx_pharmacy_api_keys_pharmacy_active");
+
+                    b.ToTable("pharmacy_api_keys");
+                });
+
             modelBuilder.Entity("MediGuard.Models.Prescription", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
+                        .HasColumnName("id")
                         .HasDefaultValueSql("gen_random_uuid()");
 
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("created_at")
                         .HasDefaultValueSql("NOW()");
 
                     b.Property<string>("CustomerId")
-                        .HasColumnType("text");
+                        .HasColumnType("text")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("CustomerNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("customer_note");
 
                     b.Property<string>("FilePath")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("file_path");
 
                     b.Property<string>("FileType")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasDefaultValue("jpg");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("jpg")
+                        .HasColumnName("file_type");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
 
                     b.Property<Guid>("OrderId")
-                        .HasColumnType("uuid");
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_id");
 
-                    b.Property<Guid?>("PharmacyId")
-                        .HasColumnType("uuid");
+                    b.Property<Guid>("PharmacyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pharmacy_id");
 
                     b.Property<string>("RejectionReason")
                         .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
 
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
-                        .HasDefaultValue("PENDING");
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TIMESTAMPTZ")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("NOW()");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
 
                     b.Property<string>("VerifiedById")
-                        .HasColumnType("text");
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
+                        .HasColumnName("verified_by");
 
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
 
-                    b.HasIndex("OrderId");
-
-                    b.HasIndex("PharmacyId");
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("idx_prescriptions_order");
 
                     b.HasIndex("VerifiedById");
+
+                    b.HasIndex("PharmacyId", "Status")
+                        .HasDatabaseName("idx_prescriptions_pharmacy_status");
 
                     b.ToTable("prescriptions", (string)null);
                 });
@@ -1010,6 +1210,59 @@ namespace MediGuard.Migrations
                     b.ToTable("Sales");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.SavedPaymentMethod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AccountTail")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("account_tail");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("label");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "Provider", "AccountTail")
+                        .IsUnique()
+                        .HasDatabaseName("idx_saved_methods_user_provider_tail");
+
+                    b.ToTable("saved_payment_methods", (string)null);
+                });
+
             modelBuilder.Entity("MediGuard.Models.StorefrontProduct", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1039,6 +1292,9 @@ namespace MediGuard.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("MedicineId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("PharmacyId")
                         .HasColumnType("uuid");
 
@@ -1055,6 +1311,8 @@ namespace MediGuard.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CategoryId");
+
+                    b.HasIndex("MedicineId");
 
                     b.HasIndex("PharmacyId", "IsActive");
 
@@ -1258,6 +1516,25 @@ namespace MediGuard.Migrations
                     b.Navigation("Pharmacy");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.CartLine", b =>
+                {
+                    b.HasOne("MediGuard.Models.StorefrontProduct", "Product")
+                        .WithMany()
+                        .HasForeignKey("StorefrontProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MediGuard.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MediGuard.Models.Category", b =>
                 {
                     b.HasOne("MediGuard.Models.Pharmacy", "Pharmacy")
@@ -1274,8 +1551,7 @@ namespace MediGuard.Migrations
                     b.HasOne("MediGuard.Models.ApplicationUser", "Deliveryman")
                         .WithMany()
                         .HasForeignKey("DeliverymanId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("MediGuard.Models.Order", "Order")
                         .WithMany()
@@ -1283,9 +1559,17 @@ namespace MediGuard.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("MediGuard.Models.Pharmacy", "Pharmacy")
+                        .WithMany()
+                        .HasForeignKey("PharmacyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.Navigation("Deliveryman");
 
                     b.Navigation("Order");
+
+                    b.Navigation("Pharmacy");
                 });
 
             modelBuilder.Entity("MediGuard.Models.InventoryBatch", b =>
@@ -1435,6 +1719,17 @@ namespace MediGuard.Migrations
                     b.Navigation("Pharmacy");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.PharmacyApiKey", b =>
+                {
+                    b.HasOne("MediGuard.Models.Pharmacy", "Pharmacy")
+                        .WithMany()
+                        .HasForeignKey("PharmacyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pharmacy");
+                });
+
             modelBuilder.Entity("MediGuard.Models.Prescription", b =>
                 {
                     b.HasOne("MediGuard.Models.ApplicationUser", "Customer")
@@ -1451,9 +1746,10 @@ namespace MediGuard.Migrations
                     b.HasOne("MediGuard.Models.Pharmacy", "Pharmacy")
                         .WithMany()
                         .HasForeignKey("PharmacyId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
-                    b.HasOne("MediGuard.Models.ApplicationUser", "VerifiedBy")
+                    b.HasOne("MediGuard.Models.ApplicationUser", "Verifier")
                         .WithMany()
                         .HasForeignKey("VerifiedById")
                         .OnDelete(DeleteBehavior.SetNull);
@@ -1464,7 +1760,7 @@ namespace MediGuard.Migrations
 
                     b.Navigation("Pharmacy");
 
-                    b.Navigation("VerifiedBy");
+                    b.Navigation("Verifier");
                 });
 
             modelBuilder.Entity("MediGuard.Models.RolePermission", b =>
@@ -1497,11 +1793,27 @@ namespace MediGuard.Migrations
                     b.Navigation("Pharmacy");
                 });
 
+            modelBuilder.Entity("MediGuard.Models.SavedPaymentMethod", b =>
+                {
+                    b.HasOne("MediGuard.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MediGuard.Models.StorefrontProduct", b =>
                 {
                     b.HasOne("MediGuard.Models.Category", "Category")
                         .WithMany()
                         .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MediGuard.Models.Medicine", "Medicine")
+                        .WithMany()
+                        .HasForeignKey("MedicineId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("MediGuard.Models.Pharmacy", "Pharmacy")
@@ -1511,6 +1823,8 @@ namespace MediGuard.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+
+                    b.Navigation("Medicine");
 
                     b.Navigation("Pharmacy");
                 });

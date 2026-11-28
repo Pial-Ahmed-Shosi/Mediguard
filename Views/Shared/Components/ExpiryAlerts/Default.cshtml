@@ -1,4 +1,4 @@
-﻿@* File: Views/Shared/Components/ExpiryAlerts/Default.cshtml *@
+@* File: Views/Shared/Components/ExpiryAlerts/Default.cshtml *@
 @model MediGuard.Models.ViewModels.ExpiryAlertsViewModel
 
 <div class="card shadow-sm border-0 mb-4">
@@ -12,13 +12,13 @@
         <ul class="nav nav-tabs nav-fill bg-light" id="alertTab" role="tablist">
             <li class="nav-item" role="presentation">
                 <button class="nav-link active fw-semibold text-danger py-2" id="expiry-tab" data-bs-toggle="tab" data-bs-target="#expiry-content" type="button" role="tab">
-                    Critical Expiries (< 30 Days)
+                    Expiry Risk (30 days or less)
                     <span class="badge bg-danger rounded-pill ms-1">@Model.CriticalExpiries.Count</span>
                 </button>
             </li>
             <li class="nav-item" role="presentation">
                 <button class="nav-link fw-semibold text-warning py-2" id="shortage-tab" data-bs-toggle="tab" data-bs-target="#shortage-content" type="button" role="tab">
-                    Stock Shortages (< 10 units)
+                    Stock Shortages
                     <span class="badge bg-warning text-dark rounded-pill ms-1">@Model.StockShortages.Count</span>
                 </button>
             </li>
@@ -34,15 +34,16 @@
                         {
                             <li class="list-group-item d-flex justify-content-between align-items-center py-3">
                                 <div>
-                                    <h6 class="mb-1 text-dark fw-bold">Batch: @item.BatchNumber</h6>
+                                    <h6 class="mb-1 text-dark fw-bold">@item.MedicineName</h6>
                                     <div class="small text-muted">
+                                        Batch @item.BatchNumber ·
                                         Qty: @item.Quantity |
                                         <span class="text-danger fw-semibold">
                                             @(item.DaysLeft < 0 ? "Expired" : $"{item.DaysLeft} days left")
                                         </span>
                                     </div>
                                 </div>
-                                <a href="/Batch/Manage/@item.BatchId" class="btn btn-sm btn-outline-danger shadow-sm">
+                                <a href="/Inventory?search=@item.BatchNumber" class="btn btn-sm btn-outline-danger shadow-sm">
                                     Manage
                                 </a>
                             </li>
@@ -66,13 +67,15 @@
                         {
                             <li class="list-group-item d-flex justify-content-between align-items-center py-3">
                                 <div>
-                                    <h6 class="mb-1 text-dark fw-bold">Batch: @item.BatchNumber</h6>
+                                    <h6 class="mb-1 text-dark fw-bold">@item.MedicineName</h6>
                                     <div class="small text-muted">
-                                        Qty Left: <span class="badge bg-warning text-dark fw-bold">@item.Quantity units</span>
+                                        Batch @item.BatchNumber ·
+                                        Left: <span class="badge bg-warning text-dark fw-bold">@item.Quantity units</span>
+                                        <span class="text-muted">of minimum @item.Threshold</span>
                                     </div>
                                 </div>
-                                <a href="/Batch/Manage/@item.BatchId" class="btn btn-sm btn-outline-primary shadow-sm">
-                                    Order
+                                <a href="/Inventory?search=@item.BatchNumber&view=low" class="btn btn-sm btn-outline-primary shadow-sm">
+                                    Restock
                                 </a>
                             </li>
                         }

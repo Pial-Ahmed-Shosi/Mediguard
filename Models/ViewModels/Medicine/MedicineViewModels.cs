@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Http;
 
 namespace MediGuard.Models.ViewModels.Medicine
 {
@@ -72,6 +73,13 @@ namespace MediGuard.Models.ViewModels.Medicine
         public decimal Price { get; set; }
 
         public bool IsActive { get; set; } = true;
+
+        // Optional product photo (jpg/png, up to 2 MB).
+        [Display(Name = "Medicine Image")]
+        public IFormFile? ImageFile { get; set; }
+
+        // Photo already stored on the record; only populated for the edit form.
+        public string? CurrentImageUrl { get; set; }
     }
 
     public class EditMedicineViewModel : CreateMedicineViewModel
@@ -82,6 +90,7 @@ namespace MediGuard.Models.ViewModels.Medicine
 
     public class MedicineDetailViewModel : MedicineListItemViewModel
     {
+        public string? ImageUrl { get; set; }
         public DateTime CreatedAt { get; set; }
         public List<MedicineBatchSummaryViewModel> ActiveBatches { get; set; } = new();
     }

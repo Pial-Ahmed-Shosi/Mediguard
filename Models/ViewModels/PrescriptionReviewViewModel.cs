@@ -30,7 +30,16 @@ namespace MediGuard.Models.ViewModels
 
         public string OrderStatus { get; set; } = "PENDING";
         public string? CustomerNotes { get; set; }
+
+        // Message the customer typed with the prescription upload.
+        public string? PrescriptionCustomerNote { get; set; }
+
         public string? RejectionReason { get; set; }
+
+        // Note recorded by the pharmacist when approving or rejecting; shown to the customer.
+        public string? PharmacistNotes { get; set; }
+        public string? VerifiedByName { get; set; }
+        public DateTime? VerifiedAt { get; set; }
 
         // Submission Timestamps
         public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;

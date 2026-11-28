@@ -45,6 +45,10 @@ namespace MediGuard.Models
         [MaxLength(100)]
         public string? Barcode { get; set; }
 
+        // Site-relative URL of the uploaded product photo (e.g. /Files/medicines/xxx.png).
+        [MaxLength(500)]
+        public string? ImageUrl { get; set; }
+
         public bool IsActive { get; set; } = true;
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
