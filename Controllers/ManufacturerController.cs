@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using MediGuard.Filters;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
@@ -134,6 +136,32 @@ namespace MediGuard.Controllers
             });
         }
 
+        // Catalog management is tenant-scoped. A platform administrator has no branch, so
+        // leave with a redirect instead of letting the action throw a 500.
+        public override void OnActionExecuting(ActionExecutingContext context)
+        {
+            base.OnActionExecuting(context);
+
+            if (HttpContext.Items["PharmacyId"] is Guid pharmacyId && pharmacyId != Guid.Empty)
+            {
+                return;
+            }
+
+            const string message = "Select a branch before managing manufacturers.";
+
+            if (context.ActionDescriptor.RouteValues["action"] == "CreateQuick")
+            {
+                context.Result = new JsonResult(new { success = false, message })
+                {
+                    StatusCode = StatusCodes.Status400BadRequest
+                };
+                return;
+            }
+
+            TempData["ErrorMessage"] = message;
+            context.Result = RedirectToAction("Index", "Dashboard");
+        }
+
         // Helper: Extract Tenant ID from Middleware Context
         private Guid GetCurrentTenantId()
         {
@@ -141,6 +169,7 @@ namespace MediGuard.Controllers
             {
                 return pharmacyId;
             }
+
             throw new UnauthorizedAccessException("Current user tenant identity (PharmacyId) is missing or invalid in context.");
         }
     }

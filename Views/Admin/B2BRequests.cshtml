@@ -1,0 +1,177 @@
+@model MediGuard.Models.ViewModels.B2BRequestsViewModel
+@{
+    ViewData["Title"] = "B2B Requests";
+    var newApiKey = ViewBag.NewApiKey as string;
+    var notice = ViewBag.B2BNotice as string;
+    var error = ViewBag.B2BError as string;
+}
+
+<div class="rw">
+    <div class="container-xxl px-lg-4">
+
+        <!-- ===================== HERO ===================== -->
+        <section class="rw-hero">
+            <div class="rw-hero-main">
+                <div class="rw-avatar"><i class="bi bi-shield-plus" style="font-size:1.5rem;"></i></div>
+                <div style="min-width:0;">
+                    <div class="rw-hero-title">
+                        <h1>B2B partner applications</h1>
+                        <span class="rw-pill rw-pill-glass"><i class="bi bi-buildings"></i> Administration</span>
+                        <span class="rw-count rw-pill rw-pill-glass"><i class="bi bi-hourglass-split"></i> @Model.Rows.Count waiting</span>
+                    </div>
+                    <div class="rw-hero-meta">
+                        <span><i class="bi bi-file-earmark-text"></i>Review business registration and license details before approving</span>
+                        <span><i class="bi bi-key"></i>Approving issues a partner API key shown exactly once</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="rw-hero-actions">
+                <a class="rw-btn rw-btn-light" asp-controller="Admin" asp-action="Index">
+                    <i class="bi bi-gauge"></i> Platform overview
+                </a>
+            </div>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(notice))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-ok" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-check-circle"></i> @notice
+                </div>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(error))
+        {
+            <div class="rw-section" style="padding-block:0 0;">
+                <div class="rw-badge is-off" style="font-size:0.95rem;padding:0.6rem 1rem;">
+                    <i class="bi bi-exclamation-triangle"></i> @error
+                </div>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(newApiKey))
+        {
+            <!-- ============ ONE-TIME RAW KEY ============ -->
+            <section class="rw-section" style="padding-block:0 0;">
+                <div class="rw-card" style="border-left:4px solid #198754;">
+                    <h3><i class="bi bi-key-fill text-success"></i> Issued API key &mdash; copy it now</h3>
+                    <p class="rw-section-sub mb-2">
+                        Share this with the partner through a secure channel. It cannot be displayed again.
+                    </p>
+                    <div class="input-group">
+                        <input type="text" class="form-control font-monospace bg-light" id="rawApiKey" value="@newApiKey" readonly>
+                        <button class="btn btn-outline-success" type="button" id="copyRawKey"><i class="bi bi-clipboard"></i> Copy</button>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <!-- ===================== QUEUE TABLE ===================== -->
+        <section class="rw-section">
+            <div class="rw-section-head">
+                <div>
+                    <h2><i class="bi bi-inbox"></i> Application queue</h2>
+                    <p class="rw-section-sub">Applications are listed oldest first.</p>
+                </div>
+            </div>
+
+            <div class="rw-card" style="overflow-x:auto;">
+                @if (Model.Rows.Count == 0)
+                {
+                    <p class="text-muted mb-0"><i class="bi bi-check2-circle me-1"></i>No pending B2B applications right now.</p>
+                }
+                else
+                {
+                    <table class="rw-table">
+                        <thead>
+                            <tr>
+                                <th>Pharmacy</th>
+                                <th>Owner</th>
+                                <th>Registration / License</th>
+                                <th>Webhook</th>
+                                <th>Submitted</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in Model.Rows)
+                            {
+                                <tr>
+                                    <td>
+                                        <span class="rw-cell-title">@row.PharmacyName</span>
+                                        <br />
+                                        <span class="rw-cell-sub">@row.City</span>
+                                    </td>
+                                    <td>
+                                        <span class="rw-cell-title">@row.OwnerName</span>
+                                        <br />
+                                        <span class="rw-cell-sub">@row.OwnerEmail</span>
+                                    </td>
+                                    <td class="rw-cell-sub">
+                                        BR: @(string.IsNullOrWhiteSpace(row.BusinessRegistrationNumber) ? "—" : row.BusinessRegistrationNumber)
+                                        <br />
+                                        DL: @(string.IsNullOrWhiteSpace(row.LicenseNumber) ? "—" : row.LicenseNumber)
+                                    </td>
+                                    <td class="rw-cell-sub">
+                                        @(string.IsNullOrWhiteSpace(row.WebhookUrl) ? "—" : row.WebhookUrl)
+                                    </td>
+                                    <td class="rw-cell-sub">@row.SubmittedText</td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex flex-wrap gap-2 justify-content-end">
+                                            <form asp-controller="Admin" asp-action="ApproveB2B" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="pharmacyId" value="@row.PharmacyId" />
+                                                <button type="submit" class="rw-btn rw-btn-light">
+                                                    <i class="bi bi-check-lg"></i> Approve
+                                                </button>
+                                            </form>
+                                            <form asp-controller="Admin" asp-action="RejectB2B" method="post" class="d-inline">
+                                                @Html.AntiForgeryToken()
+                                                <input type="hidden" name="pharmacyId" value="@row.PharmacyId" />
+                                                <input type="text" name="reason" class="form-control form-control-sm d-inline-block" style="width:9rem;" placeholder="Reason (optional)" />
+                                                <button type="submit" class="rw-btn rw-btn-glass">
+                                                    <i class="bi bi-x-lg"></i> Reject
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </section>
+
+        <div class="rw-note">
+            <i class="bi bi-shield-lock"></i>
+            <div>
+                <strong>Approval policy</strong>
+                Approving sets the pharmacy to <span class="fw-semibold">ACTIVE</span> and generates a fresh
+                <span class="fw-semibold">mg_b2b_live_…</span> API key (only its hash is stored). Rejecting sets
+                <span class="fw-semibold">REJECTED</span> and deactivates any keys; the partner can re-apply afterwards.
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        document.getElementById('copyRawKey')?.addEventListener('click', function () {
+            const input = document.getElementById('rawApiKey');
+            if (!input) return;
+            navigator.clipboard.writeText(input.value).then(() => {
+                this.innerHTML = '<i class="bi bi-check-lg"></i> Copied';
+                setTimeout(() => { this.innerHTML = '<i class="bi bi-clipboard"></i> Copy'; }, 2000);
+            });
+        });
+    </script>
+}
+
+@section Styles {
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/role-workspace.css" asp-append-version="true" />
+}

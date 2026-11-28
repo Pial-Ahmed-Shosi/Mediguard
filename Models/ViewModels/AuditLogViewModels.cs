@@ -1,4 +1,4 @@
-
+﻿
 using System;
 using System.Collections.Generic;
 
@@ -11,8 +11,6 @@ namespace MediGuard.Models.ViewModels
 
         public string? SelectedUserId { get; set; }
         public string? SelectedAction { get; set; }
-        public string? SearchTerm { get; set; }
-        public string PharmacyName { get; set; } = string.Empty;
 
         public List<AuditUserOptionViewModel> Users { get; set; }
             = new();
@@ -20,9 +18,10 @@ namespace MediGuard.Models.ViewModels
         public List<AuditLogEntryViewModel> Entries { get; set; }
             = new();
 
-        public int InsertCount => Entries.Count(e => e.ActionType.Contains("INSERT") || e.ActionType.Contains("CREATE"));
-        public int UpdateCount => Entries.Count(e => e.ActionType.Contains("UPDATE") || e.ActionType.Contains("EDIT"));
-        public int DeleteCount => Entries.Count(e => e.ActionType.Contains("DELETE") || e.ActionType.Contains("REMOVE"));
+        /// <summary>
+        /// True when an administrator is reviewing every branch instead of a single tenant.
+        /// </summary>
+        public bool IsPlatformScope { get; set; }
     }
 
     public class AuditUserOptionViewModel
@@ -46,6 +45,9 @@ namespace MediGuard.Models.ViewModels
 
         public string EntityName { get; set; } = string.Empty;
         public string IpAddress { get; set; } = string.Empty;
+
+        // Only populated on a platform-wide review; a tenant view already implies the branch.
+        public string? BranchName { get; set; }
 
         // JSON strings; null means no stored snapshot.
         public string? OldValuesJson { get; set; }

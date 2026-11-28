@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using MediGuard.Data;
 using MediGuard.Models.ViewModels;
 using Microsoft.AspNetCore.Mvc;
@@ -7,6 +11,8 @@ namespace MediGuard.Controllers
 {
     public class StorefrontController : Controller
     {
+        private const int ResultLimit = 240;
+
         private readonly ApplicationDbContext _context;
 
         public StorefrontController(ApplicationDbContext context)
@@ -21,45 +27,49 @@ namespace MediGuard.Controllers
             string? location,
             string? category)
         {
+            var medicineTerm = Trim(search);
+            var pharmacyTerm = Trim(pharmacy);
+            var locationTerm = Trim(location);
+            var selectedCategory = Trim(category);
+
             var query = _context.StorefrontProducts
                 .AsNoTracking()
                 .Include(p => p.Category)
                 .Include(p => p.Pharmacy)
+                .Include(p => p.Medicine)
                 .Where(p => p.IsActive && p.StockQuantity >= 0);
 
-            if (!string.IsNullOrWhiteSpace(search))
+            if (medicineTerm != null)
             {
-                string term = search.Trim();
+                var pattern = Pattern(medicineTerm);
                 query = query.Where(p =>
-                    p.BrandName.Contains(term) ||
-                    p.GenericName.Contains(term));
+                    EF.Functions.ILike(p.BrandName, pattern) ||
+                    EF.Functions.ILike(p.GenericName, pattern));
             }
 
-            if (!string.IsNullOrWhiteSpace(pharmacy))
+            if (pharmacyTerm != null)
             {
-                string pharmTerm = pharmacy.Trim();
-                query = query.Where(p =>
-                    p.Pharmacy != null &&
-                    p.Pharmacy.Name.Contains(pharmTerm));
+                var pattern = Pattern(pharmacyTerm);
+                query = query.Where(p => p.Pharmacy != null && EF.Functions.ILike(p.Pharmacy.Name, pattern));
             }
 
-            if (!string.IsNullOrWhiteSpace(location))
+            if (locationTerm != null)
             {
-                string locTerm = location.Trim();
-                query = query.Where(p =>
-                    p.Pharmacy != null &&
-                    (p.Pharmacy.City.Contains(locTerm) || p.Pharmacy.Address.Contains(locTerm)));
+                var pattern = Pattern(locationTerm);
+                query = query.Where(p => p.Pharmacy != null &&
+                    (EF.Functions.ILike(p.Pharmacy.City, pattern) ||
+                     EF.Functions.ILike(p.Pharmacy.Address, pattern)));
             }
 
-            if (!string.IsNullOrWhiteSpace(category) && !string.Equals(category, "All", StringComparison.OrdinalIgnoreCase))
+            if (selectedCategory != null)
             {
-                query = query.Where(p =>
-                    p.Category != null &&
-                    p.Category.Name == category);
+                query = query.Where(p => p.Category != null && p.Category.Name == selectedCategory);
             }
 
             var products = await query
                 .OrderBy(p => p.BrandName)
+                .ThenBy(p => p.UnitPrice)
+                .Take(ResultLimit)
                 .ToListAsync();
 
             var categories = await _context.StorefrontProducts
@@ -70,34 +80,24 @@ namespace MediGuard.Controllers
                 .OrderBy(name => name)
                 .ToListAsync();
 
-            var pharmacies = await _context.Pharmacies
-                .AsNoTracking()
-                .Select(p => p.Name)
-                .Distinct()
-                .OrderBy(n => n)
-                .ToListAsync();
-
-            var locations = await _context.Pharmacies
-                .AsNoTracking()
-                .Select(p => p.City)
-                .Where(c => !string.IsNullOrEmpty(c))
-                .Distinct()
-                .OrderBy(c => c)
-                .ToListAsync();
-
             var model = new StorefrontViewModel
             {
                 Products = products,
                 Categories = categories,
-                Pharmacies = pharmacies,
-                Locations = locations,
-                SearchTerm = search,
-                PharmacyTerm = pharmacy,
-                LocationTerm = location,
-                SelectedCategory = category
+                SearchTerm = medicineTerm,
+                PharmacyTerm = pharmacyTerm,
+                LocationTerm = locationTerm,
+                SelectedCategory = selectedCategory
             };
 
             return View(model);
         }
+
+        private static string? Trim(string? value) =>
+            string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+        // Case-insensitive substring match; wildcards typed by the user are escaped.
+        private static string Pattern(string term) =>
+            "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
     }
 }

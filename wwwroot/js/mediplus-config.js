@@ -270,7 +270,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function copyToClipboard(text, message) {
-        if (!text || text.includes('••••') || text.includes('未生成')) return;
+        if (!text || text.includes('••••') || text.includes('not_generated')) return;
         navigator.clipboard.writeText(text).then(() => {
             showToast(message, true);
         }).catch(() => {

@@ -5,60 +5,41 @@ using System.ComponentModel.DataAnnotations;
 namespace MediGuard.Models.ViewModels
 {
     /// <summary>
-    /// View model representing a POS checkout cart submission (Ticket 29A / 29B).
-    /// Shape matches the frontend pos-cart.js payload.
+    /// Payload sent by the POS counter when a walk-in sale is completed.
+    /// Prices and stock are always re-verified server-side; the client only
+    /// supplies which medicine and how many units the cashier is selling.
     /// </summary>
     public class POSCheckoutViewModel
     {
         [Required]
-        [StringLength(30)]
+        [AllowedValues("CASH", "CARD")]
         public string PaymentMethod { get; set; } = "CASH";
 
-        public decimal Subtotal { get; set; }
-
-        /// <summary>
-        /// Tax rate percentage (e.g. 5 for 5%).
-        /// </summary>
-        public decimal TaxRate { get; set; }
-
-        /// <summary>
-        /// Overall discount amount applied to the order.
-        /// </summary>
-        public decimal OverallDiscount { get; set; }
-
-        public decimal GrandTotal { get; set; }
-
-        public decimal AmountTendered { get; set; }
-
-        public decimal ChangeDue { get; set; }
-
         [Required]
-        [MinLength(1, ErrorMessage = "Cart must contain at least one item.")]
-        public List<POSCheckoutItemViewModel> Items { get; set; } = new();
+        [MinLength(1)]
+        public List<POSCartLineViewModel> Items { get; set; } = new();
     }
 
-    public class POSCheckoutItemViewModel
+    /// <summary>One cart line on the POS counter (medicine + quantity).</summary>
+    public class POSCartLineViewModel
     {
         [Required]
         public Guid MedicineId { get; set; }
 
-        /// <summary>
-        /// Optional batch hint from the frontend. The backend will use FEFO deduction
-        /// regardless, but this can be stored for auditing.
-        /// </summary>
-        public Guid? BatchId { get; set; }
+        [Range(1, int.MaxValue)]
+        public int Quantity { get; set; } = 1;
+    }
 
-        [Required]
-        [Range(1, int.MaxValue, ErrorMessage = "Quantity must be at least 1.")]
-        public int Quantity { get; set; }
-
-        [Required]
-        [Range(0.01, double.MaxValue, ErrorMessage = "Unit price must be positive.")]
+    /// <summary>JSON row returned by /POS/SearchMedicines for the product grid.</summary>
+    public class POSProductViewModel
+    {
+        public Guid MedicineId { get; set; }
+        public string BrandName { get; set; } = string.Empty;
+        public string GenericName { get; set; } = string.Empty;
+        public string Unit { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
         public decimal UnitPrice { get; set; }
-
-        /// <summary>
-        /// Per-item discount percentage (0–100).
-        /// </summary>
-        public decimal DiscountPercent { get; set; }
+        public int AvailableStock { get; set; }
+        public bool RequiresPrescription { get; set; }
     }
 }

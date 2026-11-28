@@ -1,4 +1,4 @@
-
+﻿
 (() => {
     "use strict";
 
@@ -63,15 +63,9 @@
 
     
 function highlightJson(json) {
-    if (!json) return "";
+    const escaped = escapeHtml(json);
 
-    // Escape HTML delimiters to prevent XSS, but preserve quotes for JSON regex tokenization
-    const safe = String(json)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-
-    return safe.replace(
+    return escaped.replace(
         /("(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*")|(-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|\b(true|false|null)\b/g,
         (token, stringToken, numberToken, literalToken, offset, whole) => {
             let className = "json-string";

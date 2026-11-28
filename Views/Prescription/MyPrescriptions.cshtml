@@ -1,0 +1,153 @@
+@model MediGuard.Models.ViewModels.MyPrescriptionsViewModel
+@{
+    ViewData["Title"] = "My Prescriptions";
+
+    var tabs = new (string Key, string Label, int Count)[]
+    {
+        ("pending", "Under review", Model.PendingCount),
+        ("approved", "Approved", Model.ApprovedCount),
+        ("rejected", "Rejected", Model.RejectedCount),
+    };
+}
+
+<style>
+    .rx-page .rx-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .rx-page .rx-note {
+        background: #f6faf7;
+        border: 1px solid #e2eee6;
+        border-radius: 10px;
+    }
+
+    .rx-page .nav-pills .nav-link {
+        color: #495057 !important;
+        font-weight: 600;
+        border-radius: 999px;
+        padding: 6px 14px !important;
+    }
+
+        .rx-page .nav-pills .nav-link.active {
+            background: var(--mg-teal);
+            color: #fff !important;
+        }
+
+        .rx-page .nav-pills .nav-link::after {
+            display: none;
+        }
+</style>
+
+<div class="container py-4 rx-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h1 class="h3 mb-1"><i class="bi bi-file-earmark-medical me-2 text-teal"></i>My prescriptions</h1>
+            <div class="text-muted small">Every copy you submitted, with the pharmacist's decision and notes.</div>
+        </div>
+        <a class="btn btn-teal-outline btn-sm" href="/Order?filter=active"><i class="bi bi-bag-check me-1"></i>My orders</a>
+    </div>
+
+    @if (Model.AwaitingUpload.Count > 0)
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-circle-fill mt-1"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold">Waiting for your prescription copy</div>
+                <div class="small">These orders hold prescription-only medicines. The pharmacy cannot prepare them until you upload the doctor's prescription.</div>
+                <div class="mt-2 d-flex flex-wrap gap-2">
+                    @foreach (var awaiting in Model.AwaitingUpload)
+                    {
+                        <a class="btn btn-teal-solid btn-sm" href="/Prescription/Upload?orderId=@awaiting.OrderId">
+                            <i class="bi bi-upload me-1"></i>Upload for #@awaiting.OrderNumber
+                        </a>
+                        <span class="align-self-center text-muted small">@awaiting.PharmacyName &#183; @awaiting.PlacedText</span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+
+    <ul class="nav nav-pills mb-4 flex-wrap gap-2">
+        @foreach (var tab in tabs)
+        {
+            <li class="nav-item">
+                <span class="nav-link @(tab.Count > 0 ? "active" : "text-muted")">
+                    @tab.Label <span class="ms-1">(@tab.Count)</span>
+                </span>
+            </li>
+        }
+    </ul>
+
+    @if (Model.Items.Count == 0)
+    {
+        <div class="rx-card text-center py-5">
+            <i class="bi bi-inbox fs-1 text-muted"></i>
+            <h2 class="h5 mt-3">No prescriptions submitted yet</h2>
+            <p class="text-muted small mb-4">Upload a JPG, PNG or PDF copy (max 5 MB) when you order prescription medicines.</p>
+            <a class="btn btn-teal-solid px-4" href="/Storefront"><i class="bi bi-capsule me-2"></i>Find medicines</a>
+        </div>
+    }
+    else
+    {
+        foreach (var rx in Model.Items)
+        {
+            <div class="rx-card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="fw-bold">#@rx.OrderNumber</div>
+                        <div class="text-muted small">
+                            <i class="bi bi-clock me-1"></i>Uploaded @rx.UploadedText
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(rx.ReviewedText))
+                        {
+                            <div class="text-muted small">
+                                <i class="bi bi-person-check me-1"></i>Reviewed @rx.ReviewedText
+                            </div>
+                        }
+                    </div>
+                    <div class="text-end">
+                        <span class="badge @rx.StatusBadge">@rx.StatusLabel</span>
+                        <div class="small text-muted mt-1">@(rx.IsPdf ? "PDF" : "Image")</div>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(rx.PharmacistNote))
+                {
+                    <div class="rx-note p-2 mt-3 small">
+                        <span class="fw-semibold"><i class="bi bi-chat-left-text me-1 text-teal"></i>Pharmacist note</span>
+                        <div class="mt-1">@rx.PharmacistNote</div>
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(rx.CustomerNote))
+                {
+                    <div class="rx-note p-2 mt-2 small">
+                        <span class="fw-semibold"><i class="bi bi-pencil me-1 text-muted"></i>Your message</span>
+                        <div class="mt-1">@rx.CustomerNote</div>
+                    </div>
+                }
+
+                <div class="d-flex flex-wrap gap-2 align-items-center mt-3 pt-3 border-top">
+                    @if (!string.IsNullOrWhiteSpace(rx.FileUrl))
+                    {
+                        <a class="btn btn-teal-outline btn-sm" href="@rx.FileUrl" target="_blank" rel="noopener">
+                            <i class="bi bi-file-earmark-arrow-up me-1"></i>View submitted copy
+                        </a>
+                    }
+                    <a class="btn btn-sm btn-light border" href="/Order/Details/@rx.OrderId">
+                        <i class="bi bi-geo-alt me-1"></i>Track order
+                    </a>
+                    @if (rx.StatusLabel == "Rejected")
+                    {
+                        <a class="btn btn-sm btn-teal-solid" href="/Prescription/Upload?orderId=@rx.OrderId">
+                            <i class="bi bi-upload me-1"></i>Upload again
+                        </a>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>

@@ -13,7 +13,12 @@ x64/
 x86/
 bin/
 obj/
+.cr/
+.qoder/
 
 ## Package restore and cache
 *.user
 node_modules/
+
+## Files uploaded at runtime (prescriptions, profile photos)
+/App_Data/

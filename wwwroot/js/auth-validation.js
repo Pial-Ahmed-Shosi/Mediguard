@@ -1,52 +1,34 @@
-﻿document.addEventListener("DOMContentLoaded", function () {
-    const registrationForm = document.getElementById("pharmacyRegisterForm");
+document.addEventListener("DOMContentLoaded", function () {
+    const form = document.getElementById("pharmacyRegisterForm");
+    if (!form) return;
 
-    if (registrationForm) {
-        registrationForm.addEventListener("submit", function (e) {
-            let isValid = true;
+    const domainInput = document.getElementById("PharmacyDomain");
+    const emailInput = document.getElementById("ManagerEmail");
+    const passwordInput = document.getElementById("Password");
+    const domainError = document.getElementById("domainError");
+    const passwordError = document.getElementById("passwordError");
 
-            // Clear previous errors
-            document.getElementById("domainError").style.display = "none";
-            document.getElementById("passwordError").style.display = "none";
+    form.addEventListener("submit", function (event) {
+        domainError.style.display = "none";
+        passwordError.style.display = "none";
 
-            // Check Pharmacy Domain Matching
-            if(!checkPharmacyDomain()) {
-                document.getElementById("domainError").innerText = "Manager email domain must match the Pharmacy Email Domain.";
-                document.getElementById("domainError").style.display = "block";
-                isValid = false;
-            }
+        const pharmacyDomain = domainInput.value.trim().replace(/^@/, "").toLowerCase();
+        const emailDomain = emailInput.value.trim().split("@")[1]?.toLowerCase();
+        const domainMatches = pharmacyDomain.length > 0 && emailDomain === pharmacyDomain;
+        const strongPassword = /^(?=.*\d).{6,}$/.test(passwordInput.value);
 
-            // 2. Client-side Password Strength Check (Fallback)
-            const password = document.getElementById("Password").value;
-            const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^\da-zA-Z]).{8,}$/;
-            if(!passwordRegex.test(password)) {
-                document.getElementById("passwordError").innerText = "Password must be at least 8 characters and include a symbol, number, uppercase and lowercase letter.";
-                document.getElementById("passwordError").style.display = "block";
-                isValid = false;
-            }
-
-            if(!isValid) {
-                e.preventDefault(); // Prevent form submission if validation fails
-            }
-        });
-    }
-}); 
-
-//Custom validation method implementation
-function checkPharmacyDomain() {
-    const pharmacyDomainInput = document.getElementById("PharmacyEmailDomain").value.trim();
-    const managerEmailInput = document.getElementById("ManagerAuthenticationEmail").value.trim();
-
-    if (pharmacyDomainInput && managerEmailInput) {
-        const emailParts = managerEmailInput.split('@');
-        if (emailParts.length === 2)
-        {
-            const managerDomain = emailParts[1];
-            //Match the domain (case-insensitive)
-            if (managerDomain.toLowerCase() === pharmacyDomainInput.toLowerCase()) {
-                return true;
-            }
+        if (!domainMatches) {
+            domainError.textContent = "Manager email domain must match the pharmacy domain.";
+            domainError.style.display = "block";
         }
-    }
-    return false;
-}
+
+        if (!strongPassword) {
+            passwordError.textContent = "Password must be at least 6 characters and include at least one number.";
+            passwordError.style.display = "block";
+        }
+
+        if (!domainMatches || !strongPassword) {
+            event.preventDefault();
+        }
+    });
+});

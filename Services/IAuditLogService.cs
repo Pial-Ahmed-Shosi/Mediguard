@@ -25,14 +25,14 @@ namespace MediGuard.Services
             string? ipAddress = null);
 
         /// <summary>
-        /// Retrieves tenant-scoped audit logs with optional filters.
+        /// Retrieves audit logs with optional filters. Pass <c>null</c> for
+        /// <paramref name="pharmacyId"/> to search every tenant at once.
         /// </summary>
         Task<List<AuditLog>> GetAuditLogsAsync(
-            Guid pharmacyId,
+            Guid? pharmacyId,
             DateTime? startDate = null,
             DateTime? endDate = null,
             string? userId = null,
-            string? actionType = null,
-            string? searchTerm = null);
+            string? actionType = null);
     }
 }

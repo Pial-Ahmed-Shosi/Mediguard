@@ -23,6 +23,7 @@ namespace MediGuard.Models.ViewModels
         public decimal Price { get; set; }
         public bool IsRxOnly { get; set; }
         public bool RequiresPrescription { get; set; }
+        public string? ImageUrl { get; set; }
         public int TotalAvailableStock { get; set; }
     }
 }

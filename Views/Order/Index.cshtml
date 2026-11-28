@@ -1,0 +1,168 @@
+@model MediGuard.Models.ViewModels.OrderListViewModel
+@using MediGuard.Models.ViewModels
+@{
+    ViewData["Title"] = "My Orders";
+    var notice = TempData["OrderNotice"] as string;
+    var error = TempData["OrderError"] as string;
+
+    var tabs = new (string Key, string Label)[]
+    {
+        ("active", "Active"),
+        ("completed", "Delivered"),
+        ("cancelled", "Cancelled"),
+        ("all", "All orders"),
+    };
+}
+
+<style>
+    .order-page .order-card {
+        background: #fff;
+        border: 1px solid #e6efe9;
+        border-radius: 14px;
+        box-shadow: 0 2px 12px rgba(20, 83, 45, .05);
+    }
+
+    .order-page .nav-pills .nav-link {
+        color: #495057 !important;
+        font-weight: 600;
+        border-radius: 999px;
+        padding: 6px 14px !important;
+    }
+
+        .order-page .nav-pills .nav-link.active {
+            background: var(--mg-teal);
+            color: #fff !important;
+        }
+
+        .order-page .nav-pills .nav-link::after {
+            display: none;
+        }
+
+    .order-page .order-count {
+        font-size: .75rem;
+        opacity: .85;
+    }
+</style>
+
+<div class="container py-4 order-page">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h1 class="h3 mb-1"><i class="bi bi-bag-check me-2 text-teal"></i>My orders</h1>
+            <div class="text-muted small">Track every MediGuard order, re-order in one tap and download invoices.</div>
+        </div>
+        <a class="btn btn-teal-outline btn-sm" href="/Storefront"><i class="bi bi-search me-1"></i>Find medicines</a>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(notice))
+    {
+        <div class="alert alert-success d-flex gap-2 align-items-start">
+            <i class="bi bi-check-circle-fill mt-1"></i>
+            <div>@notice</div>
+        </div>
+    }
+    @if (!string.IsNullOrWhiteSpace(error))
+    {
+        <div class="alert alert-warning d-flex gap-2 align-items-start">
+            <i class="bi bi-exclamation-triangle-fill mt-1"></i>
+            <div>@error</div>
+        </div>
+    }
+
+    <ul class="nav nav-pills mb-4 flex-wrap gap-2">
+        @foreach (var tab in tabs)
+        {
+            var count = tab.Key switch
+            {
+                "active" => Model.ActiveCount,
+                "completed" => Model.CompletedCount,
+                "cancelled" => Model.CancelledCount,
+                _ => Model.ActiveCount + Model.CompletedCount + Model.CancelledCount,
+            };
+            <li class="nav-item">
+                <a class="@Model.TabClass(tab.Key)" href="/Order?filter=@tab.Key">
+                    @tab.Label
+                    <span class="order-count">(@count)</span>
+                </a>
+            </li>
+        }
+    </ul>
+
+    @if (Model.Orders.Count == 0)
+    {
+        <div class="order-card text-center py-5">
+            <i class="bi bi-inbox fs-1 text-muted"></i>
+            <h2 class="h5 mt-3">@(Model.Filter == "all" ? "No orders yet" : "Nothing here right now")</h2>
+            <p class="text-muted small mb-4">When you place an order it appears here with live progress.</p>
+            <a class="btn btn-teal-solid px-4" href="/Storefront"><i class="bi bi-capsule me-2"></i>Start an order</a>
+        </div>
+    }
+    else
+    {
+        foreach (var order in Model.Orders)
+        {
+            <div class="order-card p-3 mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                    <div>
+                        <div class="fw-bold">#@order.OrderNumber</div>
+                        <div class="text-muted small">
+                            <i class="bi bi-shop me-1"></i>@order.PharmacyName
+                            <span class="mx-1">&#183;</span>
+                            <i class="bi bi-clock me-1"></i>@order.PlacedText
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(order.FirstItemName))
+                        {
+                            <div class="small mt-1">@order.FirstItemName</div>
+                        }
+                    </div>
+                    <div class="text-end">
+                        <span class="badge @order.StatusBadge">@order.StatusLabel</span>
+                        @if (order.PayOnDelivery)
+                        {
+                            <span class="badge text-bg-warning ms-1">Pay on delivery</span>
+                        }
+                        else if (order.IsPaid)
+                        {
+                            <span class="badge text-bg-success ms-1">Paid</span>
+                        }
+                        <div class="fw-bold mt-1">@OrderPresentation.Money(order.TotalAmount)</div>
+                        <div class="text-muted small">@order.ItemCount unit(s)</div>
+                    </div>
+                </div>
+
+                @if (order.RequiresPrescription)
+                {
+                    <div class="small text-muted mt-2">
+                        <i class="bi bi-file-earmark-medical me-1 text-danger"></i>
+                        Prescription medicines in this order.
+                        <a class="text-teal" href="/Prescription/MyPrescriptions">Check the status</a>
+                    </div>
+                }
+
+                <div class="d-flex flex-wrap gap-2 align-items-center mt-3 pt-3 border-top">
+                    <a class="btn btn-teal-solid btn-sm" href="/Order/Details/@order.OrderId">
+                        <i class="bi bi-geo-alt me-1"></i>Track order
+                    </a>
+                    <a class="btn btn-teal-outline btn-sm" href="/Order/Invoice/@order.OrderId">
+                        <i class="bi bi-receipt me-1"></i>Invoice
+                    </a>
+                    <form method="post" action="/Order/ReOrder/@order.OrderId" class="d-inline">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="btn btn-sm btn-light border">
+                            <i class="bi bi-arrow-repeat me-1"></i>Re-order
+                        </button>
+                    </form>
+                    @if (order.CanCancel)
+                    {
+                        <form method="post" action="/Order/Cancel/@order.OrderId" class="d-inline"
+                              onsubmit="return confirm('Cancel order #@order.OrderNumber? Reserved stock goes back on the shelf.');">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn btn-sm btn-link text-danger text-decoration-none">
+                                <i class="bi bi-x-circle me-1"></i>Cancel order
+                            </button>
+                        </form>
+                    }
+                </div>
+            </div>
+        }
+    }
+</div>

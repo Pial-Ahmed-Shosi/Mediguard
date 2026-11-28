@@ -1,0 +1,259 @@
+@model MediGuard.Models.ViewModels.DashboardSummaryViewModel
+@using MediGuard.Models
+
+@*
+    Landing board for every non-rider role. The body class set by _Layout picks
+    the palette (blue / purple / mauve taupe), so this markup is theme-agnostic:
+    it only ever references --brand-* tokens.
+*@
+
+@{
+    var role = Model.RoleName;
+    var isCustomer = ApplicationRoles.Is(role, ApplicationRoles.Customer);
+    var isAdmin = ApplicationRoles.Is(role, ApplicationRoles.Admin);
+    var isBranchStaff = ApplicationRoles.IsBranchStaff(role);
+
+    var initials = string.Concat((Model.FullName ?? "U")
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Take(2)
+        .Select(part => char.ToUpper(part[0])));
+    if (string.IsNullOrEmpty(initials)) { initials = "U"; }
+
+    // Hero copy is per-role: what this person is responsible for.
+    var (heroIcon, heroTagline, scopeIcon, scopeLabel) = role switch
+    {
+        ApplicationRoles.Customer =>
+            ("bi-bag-heart", "Your medicines, delivered", "bi-shop", "MediGuard marketplace"),
+        ApplicationRoles.Admin =>
+            ("bi-shield-lock", "Platform governance", "bi-globe2", "All branches"),
+        ApplicationRoles.Pharmacist =>
+            ("bi-clipboard2-pulse", "Dispensing & stock", "bi-shop", Model.PharmacyName),
+        ApplicationRoles.Cashier =>
+            ("bi-receipt-cutoff", "Counter operations", "bi-shop", Model.PharmacyName),
+        _ =>
+            ("bi-shop-window", "Branch operations", "bi-shop", Model.PharmacyName)
+    };
+
+    // The primary call to action for this role.
+    var (primaryLabel, primaryIcon, primaryUrl) = role switch
+    {
+        ApplicationRoles.Customer => ("Browse medicines", "bi-search", "/Storefront"),
+        ApplicationRoles.Admin => ("User directory", "bi-people", "/User"),
+        ApplicationRoles.Cashier => ("Open POS counter", "bi-cart3", "/POS"),
+        ApplicationRoles.Pharmacist => ("Prescription queue", "bi-file-earmark-medical", "/Prescription/PendingQueue"),
+        // Managers run the branch: online fulfillment first, the counter stays available as a tile.
+        _ => ("Open order queue", "bi-list-task", "/Order/Queue")
+    };
+
+    // Features this role actually owns. Routes match the controllers they map to.
+    var features = new List<(string Title, string Hint, string Url, string Icon)>();
+    var isManager = ApplicationRoles.Is(role, ApplicationRoles.PharmacyManager);
+
+    if (isCustomer)
+    {
+        features.Add(("Find medicines", "Compare brands, prices and nearby branches", "/Storefront", "bi-search"));
+        features.Add(("Cart & checkout", "Cash, bKash, Nagad, Rocket or card", "/Cart", "bi-cart3"));
+        features.Add(("My orders", "Track delivery and open invoices", "/Order", "bi-bag-check"));
+        features.Add(("My prescriptions", "Upload a photo or PDF, then follow pharmacist review", "/Prescription/MyPrescriptions", "bi-clipboard2-check"));
+        features.Add(("Alerts", "Order and prescription notifications", "/Notification", "bi-bell"));
+    }
+    // Admin owns the platform itself: no branch catalog pages, which are tenant-scoped.
+    else if (isAdmin)
+    {
+        features.Add(("Platform overview", "Every branch, order and payout in one place", "/Admin", "bi-buildings"));
+        features.Add(("Pending approvals", "Verify new pharmacy managers and activate their branches", "/Admin/PendingPharmacies", "bi-clipboard-check"));
+        features.Add(("User directory", "Approve, suspend and reassign roles", "/User", "bi-people"));
+        features.Add(("Medi+ subscriptions", "Tenant plans, credentials and API keys", "/Admin/MediPlusConfig", "bi-credit-card"));
+        features.Add(("Audit log", "Who changed what, across every branch", "/Audit", "bi-shield-check"));
+        features.Add(("Notifications", "Platform-wide alerts and broadcasts", "/Notification", "bi-bell"));
+        features.Add(("My profile", "Your name, photo and password", "/Account/UserProfile", "bi-person-gear"));
+    }
+    else
+    {
+        features.Add(("POS counter", "Walk-in sales with automatic stock deduction", "/POS", "bi-cart3"));
+        features.Add(("Inventory & batches", "Search by medicine name or batch number", "/Inventory", "bi-boxes"));
+        features.Add(("Restock a batch", "Record incoming stock against a batch", "/Inventory/CreateBatch", "bi-box-seam"));
+        features.Add(("Order queue", "Accept, prepare, then hand to a rider", isManager ? "/Order/Queue" : "/POS", "bi-list-task"));
+        features.Add(("Verify prescriptions", "Approve or reject with notes", "/Prescription/PendingQueue", "bi-file-earmark-medical"));
+        features.Add(("Medicines", "Brand, generic and prescription flags", "/Medicine", "bi-capsule"));
+
+        if (!ApplicationRoles.Is(role, ApplicationRoles.Cashier))
+        {
+            features.Add(("Categories", "Group the branch catalogue", "/Category", "bi-tags"));
+            features.Add(("Manufacturers", "Supplier directory", "/Manufacturer", "bi-building-gear"));
+            features.Add(("Stock alerts", "Low stock and expiry warnings", "/Notification/BranchAlerts", "bi-bell"));
+        }
+
+        if (ApplicationRoles.Is(role, ApplicationRoles.PharmacyManager))
+        {
+            features.Add(("Open deliveries", "Riders, parcels and cash to collect", "/Delivery/Index", "bi-truck"));
+            features.Add(("Staff & permissions", "Roles, access and branch settings", "/User", "bi-people"));
+            features.Add(("Branch status", "Open or close the counter", "/Branch", "bi-shop"));
+            features.Add(("Reports", "Sales, drawer and activity trail", "/Audit", "bi-journal-text"));
+        }
+
+        if (ApplicationRoles.Is(role, ApplicationRoles.Pharmacist))
+        {
+            features.Add(("Expiry alerts", "Batches to act on today", "/Notification/ExpiredMedicines", "bi-calendar-x"));
+        }
+    }
+}
+
+<div class="rw">
+    <div class="container-xxl px-lg-4">
+
+        <!-- ===================== HERO ===================== -->
+        <section class="rw-hero">
+            <div class="rw-hero-main">
+                @if (!string.IsNullOrWhiteSpace(Model.ProfilePhotoUrl))
+                {
+                    <img class="rw-avatar" src="@Model.ProfilePhotoUrl" alt="@Model.FullName" />
+                }
+                else
+                {
+                    <div class="rw-avatar">@initials</div>
+                }
+
+                <div style="min-width:0;">
+                    <div class="rw-hero-title">
+                        <h1>@Model.FullName</h1>
+                        <span class="rw-pill rw-pill-glass">
+                            <i class="bi @heroIcon"></i> @role
+                        </span>
+                        <span class="rw-pill rw-pill-ok">
+                            <i class="bi bi-patch-check-fill"></i> Active
+                        </span>
+                    </div>
+
+                    <div class="rw-hero-meta">
+                        <span><i class="bi @scopeIcon"></i>@scopeLabel</span>
+                        <span><i class="bi bi-stars"></i>@heroTagline</span>
+                        @if (Model.IsBranchScoped && !string.IsNullOrWhiteSpace(Model.PharmacyName))
+                        {
+                            <span><i class="bi bi-geo-alt"></i>Branch scoped<strong>@Model.PharmacyName</strong></span>
+                        }
+                        else if (!Model.IsBranchScoped)
+                        {
+                            <span><i class="bi bi-globe2"></i>Full account access</span>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="rw-hero-actions">
+                <a class="rw-btn rw-btn-light" href="@primaryUrl">
+                    <i class="bi @primaryIcon"></i> @primaryLabel
+                </a>
+                <a class="rw-btn rw-btn-glass" asp-controller="Account" asp-action="UserProfile">
+                    <i class="bi bi-person-gear"></i> My profile
+                </a>
+            </div>
+        </section>
+
+        <!-- ===================== KPI GRID ===================== -->
+        @if (Model.Kpis.Count > 0)
+        {
+            <section class="rw-stats" aria-label="Key metrics">
+                @for (var i = 0; i < Model.Kpis.Count; i++)
+                {
+                    var kpi = Model.Kpis[i];
+                    var toneClass = kpi.Tone switch
+                    {
+                        "success" => "rw-tone-success",
+                        "warning" => "rw-tone-warning",
+                        "danger" => "rw-tone-danger",
+                        _ => "rw-tone-neutral"
+                    };
+
+                    if (string.IsNullOrWhiteSpace(kpi.Url))
+                    {
+                        <div class="rw-stat @toneClass" style="animation-delay:@(i * 0.05)s">
+                            <span class="rw-stat-icon"><i class="bi @kpi.Icon"></i></span>
+                            <span class="rw-stat-body">
+                                <span class="rw-stat-value">@kpi.Value</span>
+                                <span class="rw-stat-label">@kpi.Label</span>
+                            </span>
+                        </div>
+                    }
+                    else
+                    {
+                        <a class="rw-stat @toneClass" href="@kpi.Url" style="animation-delay:@(i * 0.05)s">
+                            <span class="rw-stat-icon"><i class="bi @kpi.Icon"></i></span>
+                            <span class="rw-stat-body">
+                                <span class="rw-stat-value">@kpi.Value</span>
+                                <span class="rw-stat-label">@kpi.Label</span>
+                            </span>
+                            <i class="bi bi-arrow-right rw-stat-arrow"></i>
+                        </a>
+                    }
+                }
+            </section>
+        }
+
+        <!-- ===================== FEATURES ===================== -->
+        <section class="rw-section">
+            <div class="rw-section-head">
+                <div>
+                    <h2><i class="bi bi-grid-1x2"></i> Your workspace</h2>
+                    <p class="rw-section-sub">Everything your role can do, one click away.</p>
+                </div>
+                <span class="rw-count">@features.Count tools</span>
+            </div>
+
+            <div class="rw-features">
+                @for (var i = 0; i < features.Count; i++)
+                {
+                    var feature = features[i];
+                    <a class="rw-feature" href="@feature.Url" style="animation-delay:@(i * 0.045)s">
+                        <span class="rw-feature-icon"><i class="bi @feature.Icon"></i></span>
+                        <span style="min-width:0;">
+                            <span class="rw-feature-title">@feature.Title</span>
+                            <span class="rw-feature-hint">@feature.Hint</span>
+                        </span>
+                        <span class="rw-feature-go"><i class="bi bi-arrow-right"></i></span>
+                    </a>
+                }
+            </div>
+        </section>
+
+        <!-- ===================== BRANCH HEALTH ===================== -->
+        @if (isBranchStaff && Model.PharmacyId.HasValue)
+        {
+            <section class="rw-section">
+                <div class="rw-section-head">
+                    <div>
+                        <h2><i class="bi bi-heart-pulse"></i> Branch health</h2>
+                        <p class="rw-section-sub">Live status and stock that needs attention today.</p>
+                    </div>
+                    @await Component.InvokeAsync("BranchOpenStatus")
+                </div>
+
+                @await Component.InvokeAsync("ExpiryAlerts")
+            </section>
+        }
+
+        <!-- ===================== ROLE NOTE ===================== -->
+        @if (Model.Kpis.Count == 0)
+        {
+            <div class="rw-note">
+                <i class="bi bi-exclamation-triangle-fill"></i>
+                <div>
+                    <strong>No branch linked yet</strong>
+                    This account is not attached to a pharmacy, so there is nothing to report.
+                    Ask a platform administrator to assign you to a branch.
+                </div>
+            </div>
+        }
+        else if (isAdmin)
+        {
+            <div class="rw-note">
+                <i class="bi bi-shield-check"></i>
+                <div>
+                    <strong>Platform-level access</strong>
+                    Actions here affect every branch. Changes to users, roles and payment
+                    gateways are recorded in the audit log.
+                </div>
+            </div>
+        }
+    </div>
+</div>

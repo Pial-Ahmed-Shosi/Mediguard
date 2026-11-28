@@ -72,13 +72,14 @@ namespace MediGuard.Services
         }
 
         public async Task<List<AuditLog>> GetAuditLogsAsync(
-            Guid pharmacyId,
+            Guid? pharmacyId,
             DateTime? startDate = null,
             DateTime? endDate = null,
             string? userId = null,
-            string? actionType = null,
-            string? searchTerm = null)
+            string? actionType = null)
         {
+            // Guid.Empty came from a caller that has no tenant at all, which is not the
+            // same thing as asking for every tenant.
             if (pharmacyId == Guid.Empty)
             {
                 return new List<AuditLog>();
@@ -91,8 +92,16 @@ namespace MediGuard.Services
 
                 var query = dbContext.AuditLogs
                     .Include(a => a.User)
+                    .Include(a => a.Pharmacy)
                     .AsNoTracking()
-                    .Where(a => a.PharmacyId == pharmacyId);
+                    .AsQueryable();
+
+                // A platform administrator reviews the whole installation, so no tenant filter.
+                if (pharmacyId.HasValue)
+                {
+                    var tenantId = pharmacyId.Value;
+                    query = query.Where(a => a.PharmacyId == tenantId);
+                }
 
                 if (startDate.HasValue)
                 {
@@ -114,30 +123,7 @@ namespace MediGuard.Services
                 if (!string.IsNullOrWhiteSpace(actionType))
                 {
                     var upperAction = actionType.Trim().ToUpperInvariant();
-                    if (upperAction == "INSERT" || upperAction == "CREATE")
-                    {
-                        query = query.Where(a => a.Action.ToUpper().Contains("INSERT") || a.Action.ToUpper().Contains("CREATE"));
-                    }
-                    else if (upperAction == "UPDATE" || upperAction == "EDIT")
-                    {
-                        query = query.Where(a => a.Action.ToUpper().Contains("UPDATE") || a.Action.ToUpper().Contains("EDIT"));
-                    }
-                    else if (upperAction == "DELETE" || upperAction == "REMOVE")
-                    {
-                        query = query.Where(a => a.Action.ToUpper().Contains("DELETE") || a.Action.ToUpper().Contains("REMOVE"));
-                    }
-                    else
-                    {
-                        query = query.Where(a => a.Action.ToUpper().Contains(upperAction));
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(searchTerm))
-                {
-                    var term = searchTerm.Trim().ToLower();
-                    query = query.Where(a => a.EntityName.ToLower().Contains(term) ||
-                                             a.Action.ToLower().Contains(term) ||
-                                             (a.IpAddress != null && a.IpAddress.ToLower().Contains(term)));
+                    query = query.Where(a => a.Action.ToUpper().Contains(upperAction));
                 }
 
                 return await query

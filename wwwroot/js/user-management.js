@@ -1,371 +1,292 @@
-﻿$(document).ready(function () {
-   
-    // TICKET 4: Filtering & Live Search Logic
-   
-    let activeRole = 'All';
-    let activeStatus = 'All';
-    let debounceTimer;
+(() => {
+    "use strict";
 
-    const $searchInput =$('#userSearchInput');
-    const $tableContainer =$('#userTableContainer');
+    const table = document.getElementById("userTableContainer");
+    const searchInput = document.getElementById("userSearchInput");
+    const tabs = document.querySelectorAll("#roleFilterTabs .nav-link");
+    const prevBtn = document.getElementById("userPrevPage");
+    const nextBtn = document.getElementById("userNextPage");
+    const pageLabel = document.getElementById("userPageLabel");
+    const pagination = document.getElementById("userPagination");
+    const csrf = window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN || "";
 
-    // Debounced search input handler (300ms delay)
-    if ($searchInput.length) {$searchInput.on('input', function () {
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => fetchFilteredUsers(), 300);
-        });
+    const modal = document.getElementById("roleAssignmentModal");
+    const staffForm = document.getElementById("addStaffForm");
+
+    const state = { role: "All", status: "All", page: 1, userId: null };
+    let debounce;
+
+    const permissionInputs = () => Array.from(
+        document.querySelectorAll("#roleAssignmentForm .perm-checkbox, #perm_b2b_mediplus"));
+
+    // ---------- feedback ----------
+    function toast(type, message) {
+        const host = document.getElementById("mg-toast-host") || (() => {
+            const div = document.createElement("div");
+            div.id = "mg-toast-host";
+            div.className = "position-fixed top-0 end-0 p-3";
+            div.style.zIndex = "1080";
+            document.body.appendChild(div);
+            return div;
+        })();
+
+        const alert = document.createElement("div");
+        alert.className = `alert alert-${type === "success" ? "success" : "danger"} alert-dismissible fade show shadow-sm`;
+        alert.setAttribute("role", "alert");
+        alert.textContent = message;
+
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "btn-close";
+        close.dataset.bsDismiss = "alert";
+        close.setAttribute("aria-label", "Close");
+
+        alert.appendChild(close);
+        host.appendChild(alert);
+        setTimeout(() => alert.remove(), 4000);
     }
 
-    // Role and Status tab filtering
-    $('#roleFilterTabs .nav-link').on('click', function (e) {
-        e.preventDefault();
-        $('#roleFilterTabs .nav-link').removeClass('active');
-        $(this).addClass('active');
-
-        const role = $(this).data('role');
-        const status = $(this).data('status');
-
-        if (role !== undefined) {
-            activeRole = role;
-            activeStatus = 'All';
-        }
-        if (status !== undefined) {
-            activeStatus = status;
-            activeRole = 'All';
-        }
-
-        fetchFilteredUsers();
-    });
-
-    // Expose table refresh function globally
-    window.refreshUserList = function () {
-        fetchFilteredUsers();
-    };
-
-    function fetchFilteredUsers() {
-        const searchTerm = $searchInput.val() || '';
+    // ---------- list ----------
+    async function refresh() {
+        if (!table) return;
         const params = new URLSearchParams({
-            searchTerm: searchTerm,
-            role: activeRole,
-            status: activeStatus
+            searchTerm: searchInput ? searchInput.value.trim() : "",
+            role: state.role,
+            status: state.status,
+            page: String(state.page)
         });
 
-        $tableContainer.css('opacity', '0.5');
+        table.style.opacity = "0.5";
+        try {
+            const response = await fetch(`/User/GetFilteredUsers?${params}`, {
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+                credentials: "same-origin"
+            });
+            if (!response.ok) throw new Error(`Status ${response.status}`);
+            table.innerHTML = await response.text();
+            updatePagination();
+        } catch (err) {
+            console.error(err);
+            toast("error", "Failed to load the staff list.");
+        } finally {
+            table.style.opacity = "1";
+        }
+    }
 
-        $.ajax({
-            url: `/User/GetFilteredUsers?${params.toString()}`,
-            type: 'GET',
-            headers: { 'X-Requested-With': 'XMLHttpRequest' },
-            success: function (html) {
-                $tableContainer.html(html);
-            },
-            error: function (xhr, status, error) {
-                console.error('Error filtering users:', error);
-                showToast('error', 'Failed to load staff list.');
-            },
-            complete: function () {
-                $tableContainer.css('opacity', '1');
+    function updatePagination() {
+        if (!pagination) return;
+        pagination.classList.toggle("d-none", state.page <= 1);
+        if (pageLabel) pageLabel.textContent = `Page ${state.page}`;
+        if (prevBtn) prevBtn.disabled = state.page <= 1;
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener("input", () => {
+            clearTimeout(debounce);
+            debounce = setTimeout(() => { state.page = 1; refresh(); }, 300);
+        });
+    }
+
+    tabs.forEach(tab => tab.addEventListener("click", (event) => {
+        event.preventDefault();
+        tabs.forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+
+        state.role = tab.dataset.role ?? "All";
+        state.status = tab.dataset.status ?? "All";
+        if (tab.dataset.role) state.status = "All";
+        if (tab.dataset.status) state.role = "All";
+        state.page = 1;
+        refresh();
+    }));
+
+    if (prevBtn) prevBtn.addEventListener("click", () => { if (state.page > 1) { state.page--; refresh(); } });
+    if (nextBtn) nextBtn.addEventListener("click", () => { state.page++; refresh(); });
+
+    // ---------- add staff ----------
+    if (staffForm) {
+        staffForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const button = document.getElementById("btnSaveStaff");
+            const feedback = document.getElementById("staffFormFeedback");
+
+            const password = (document.getElementById("staffPassword") || {}).value || "";
+
+            if (!(document.getElementById("staffFullName").value || "").trim() || !(document.getElementById("staffEmail").value || "").trim()) {
+                showFeedback(feedback, "danger", "Full name and email are required.");
+                return;
+            }
+
+            if (!password || password.length < 6) {
+                showFeedback(feedback, "danger", "Password must be at least 6 characters.");
+                return;
+            }
+
+            button.disabled = true;
+            try {
+                const response = await fetch("/User/CreateStaff", {
+                    method: "POST",
+                    headers: { "RequestVerificationToken": csrf, "X-Requested-With": "XMLHttpRequest" },
+                    credentials: "same-origin",
+                    body: new FormData(staffForm)
+                });
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok || data.success !== true) throw new Error(data.message || "Could not create the account.");
+
+                showFeedback(feedback, "success", data.message || "Staff account created.");
+                staffForm.reset();
+                refresh();
+            } catch (err) {
+                showFeedback(feedback, "danger", err.message);
+            } finally {
+                button.disabled = false;
             }
         });
     }
 
+    function showFeedback(node, tone, message) {
+        if (!node) return;
+        node.className = `alert alert-${tone} py-2 small`;
+        node.textContent = message;
+    }
 
-    //  Modal Triggers & Event Handlers
-  
+    // ---------- permission modal ----------
+    document.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".assign-role-btn");
+        if (!trigger) return;
 
-    // Event delegation for "Assign Role" buttons in the dynamic user table
-    $(document).on('click', '.assign-role-btn', function (e) {
-        e.preventDefault();
-        const $assignBtn = $(this);
-        const userId = $assignBtn.data('id') || $assignBtn.data('userid');
-        
-        // Extract row metadata if attributes are not explicitly set on button
-        const $row = $assignBtn.closest('tr');
-        const userName = $assignBtn.data('name') || $row.find('td:first').text().trim();
-        const userRole = $assignBtn.data('role') || $row.find('td:nth-child(3) .badge').text().trim();
+        event.preventDefault();
+        const userId = trigger.dataset.id;
+        if (!userId) {
+            toast("error", "Invalid staff user selected.");
+            return;
+        }
 
-        openRoleAssignmentModal(userId, userName, userRole);
+        state.userId = userId;
+        setModalIdentity(trigger.dataset.name, trigger.dataset.role);
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+        loadPermissions(userId);
     });
 
-    // Bind modal save button event
-    $('#btnSavePermissions').off('click').on('click', function (e) {
-        e.preventDefault();
-        submitPermissions();
-    });
-});
+    function setModalIdentity(name, role) {
+        const nameLabel = document.getElementById("modalUserName");
+        const roleLabel = document.getElementById("modalUserRole");
+        const avatar = document.getElementById("modalUserAvatar");
+        const hidden = document.getElementById("modalUserId");
 
-/**
- * Open Permission Modal and initiate permission loading
- * @param {string|number} userId 
- * @param {string} userName 
- * @param {string} userRole 
- */
-function openRoleAssignmentModal(userId, userName, userRole) {
-    if (!userId) {
-        showToast('error', 'Invalid staff user selected.');
-        return;
-    }
-
-    // Reset previous modal inputs and tooltips
-    resetPermissionModal();
-
-    // Populate user profile info
-    $('#modalUserId').val(userId);
-    $('#modalUserName').text(userName || 'User #' + userId);
-    $('#modalUserRole').text(userRole || 'Staff Member');
-
-    if (userName) {
-        const initials = userName.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
-        $('#modalUserAvatar').text(initials);
-    } else {
-        $('#modalUserAvatar').text('MG');
-    }
-
-    // Open modal instance
-    const modalElement = document.getElementById('roleAssignmentModal');
-    if (modalElement) {
-        const modalInstance = bootstrap.Modal.getOrCreateInstance(modalElement);
-        modalInstance.show();
-    }
-
-    // Asynchronously load user permissions
-    loadUserPermissions(userId);
-}
-
-/**
- * Resets modal form controls and active tooltips
- */
-function resetPermissionModal() {
-    const $form =$('#roleAssignmentForm, #updatePermissionsForm');
-    if ($form.length && $form[0].reset) {$form[0].reset();
-    }
-
-    $('.perm-checkbox, .perm-check').prop('checked', false);
-    
-    const mediSwitch = $('#perm_b2b_mediplus, #mediPlusSwitch');
-    mediSwitch.prop('checked', false).prop('disabled', false);
-
-    const wrapper = $('#mediPlusSwitchWrapper, #mediPlusTooltipContainer');
-    wrapper.removeAttr('title').removeAttr('data-bs-original-title');
-    
-    if (wrapper.length) {
-        const existingTooltip = bootstrap.Tooltip.getInstance(wrapper[0]);
-        if (existingTooltip) {
-            existingTooltip.dispose();
+        if (hidden) hidden.value = state.userId;
+        if (nameLabel) nameLabel.textContent = name || "Staff member";
+        if (roleLabel) roleLabel.textContent = role || "Staff Member";
+        if (avatar) {
+            const initials = (name || "")
+                .split(" ")
+                .filter(Boolean)
+                .map(part => part[0])
+                .join("")
+                .toUpperCase()
+                .slice(0, 2);
+            avatar.textContent = initials || "MG";
         }
     }
 
-    $('#mediPlusCard').css('opacity', '1');
-    $('#roleAssignmentForm').removeClass('d-none');
-    $('#permissionModalLoader').addClass('d-none');
-    $('#btnSavePermissions').prop('disabled', false);
-}
+    async function loadPermissions(userId) {
+        const form = document.getElementById("roleAssignmentForm");
+        const loader = document.getElementById("permissionModalLoader");
+        const save = document.getElementById("btnSavePermissions");
 
-/**
- * GET existing permissions via AJAX
- * @param {string|number} userId 
- */
-function loadUserPermissions(userId) {
-    $('#roleAssignmentForm').addClass('d-none');
-    $('#permissionModalLoader').removeClass('d-none');
-    $('#btnSavePermissions').prop('disabled', true);
+        form?.classList.add("d-none");
+        loader?.classList.remove("d-none");
+        if (save) save.disabled = true;
 
-    $.ajax({
-        url: `/User/Permissions/${encodeURIComponent(userId)}`,
-        type: 'GET',
-        dataType: 'json',
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        success: function (response) {
-            $('#permissionModalLoader').addClass('d-none');
-            $('#roleAssignmentForm').removeClass('d-none');
-            $('#btnSavePermissions').prop('disabled', false);
+        try {
+            const response = await fetch(`/User/Permissions/${encodeURIComponent(userId)}`, {
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+                credentials: "same-origin"
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload.success === false) throw new Error(payload.message || "Could not load permissions.");
 
-            if (response && response.success !== false) {
-                populatePermissionForm(response.data || response);
+            applyPermissions(payload.data || {});
+        } catch (err) {
+            console.error(err);
+            toast("error", err.message);
+        } finally {
+            loader?.classList.add("d-none");
+            form?.classList.remove("d-none");
+            if (save) save.disabled = false;
+        }
+    }
+
+    function applyPermissions(data) {
+        const granted = new Set((data.permissions || []).map(code => code.toLowerCase()));
+        const mediPlusActive = data.isMediPlusActive === true;
+
+        permissionInputs().forEach(input => {
+            input.checked = granted.has(input.value.toLowerCase());
+        });
+
+        const mediSwitch = document.getElementById("perm_b2b_mediplus");
+        const mediCard = document.getElementById("mediPlusCard");
+        const wrapper = document.getElementById("mediPlusSwitchWrapper");
+
+        if (mediSwitch) {
+            mediSwitch.disabled = !mediPlusActive && !mediSwitch.checked;
+            if (!mediPlusActive) mediSwitch.checked = false;
+        }
+        if (mediCard) mediCard.style.opacity = mediPlusActive ? "1" : "0.65";
+
+        if (wrapper) {
+            if (mediPlusActive) {
+                bootstrap.Tooltip.getInstance(wrapper)?.dispose();
+                wrapper.removeAttribute("title");
             } else {
-                showToast('error', response.message || 'Failed to fetch user permissions.');
-            }
-        },
-        error: function (xhr, status, error) {
-            $('#permissionModalLoader').addClass('d-none');
-            showToast('error', 'Error loading permissions. Please try again.');
-            console.error('Permission GET Error:', error);
-        }
-    });
-}
-
-/**
- * Populates form controls and handles Medi+ conditional flag logic
- * @param {Object} data 
- */
-function populatePermissionForm(data) {
-    const permissions = data.permissions || data.Permissions || [];
-    
-    // Check if Medi+ subscription is active on pharmacy tenant
-    const isMediPlusActive = data.isMediPlusActive !== undefined 
-        ? data.isMediPlusActive 
-        : (data.IsMediPlusActive !== undefined ? data.IsMediPlusActive : false);
-
-    // 1. Populate Standard Permission Checkboxes
-    $('.perm-checkbox, .perm-check').each(function () {
-        const key = $(this).val();$(this).prop('checked', permissions.includes(key));
-    });
-
-    // 2. Handle Medi+ B2B Access Logic
-    const mediSwitch = $('#perm_b2b_mediplus, #mediPlusSwitch');
-    const mediWrapper = $('#mediPlusSwitchWrapper, #mediPlusTooltipContainer');
-    const mediCard = $('#mediPlusCard');
-
-    if (isMediPlusActive === true) {
-        mediSwitch.prop('disabled', false);
-        mediSwitch.prop('checked', permissions.includes('b2b.mediplus.access'));
-        mediCard.css('opacity', '1');
-
-        if (mediWrapper.length) {
-            const existingTooltip = bootstrap.Tooltip.getInstance(mediWrapper[0]);
-            if (existingTooltip) {
-                existingTooltip.dispose();
+                wrapper.setAttribute("title", "Requires Active Medi+ Subscription");
+                new bootstrap.Tooltip(wrapper);
             }
         }
-    } else {
-        // Tenant does NOT have active Medi+ subscription
-        mediSwitch.prop('checked', false);
-        mediSwitch.prop('disabled', true);
-        mediCard.css('opacity', '0.65');
+    }
 
-        // Attach required tooltip text
-        mediWrapper.attr('title', 'Requires Active Medi+ Subscription');
-        if (mediWrapper.length) {
-            new bootstrap.Tooltip(mediWrapper[0]);
+    const saveBtn = document.getElementById("btnSavePermissions");
+    saveBtn?.addEventListener("click", async () => {
+        if (!state.userId) {
+            toast("error", "Missing user ID.");
+            return;
         }
-    }
-}
 
-/**
- * Submits updated permissions via POST /User/UpdatePermissions
- */
-function submitPermissions() {
-    const userId = $('#modalUserId').val();
-    if (!userId) {
-        showToast('error', 'Missing user ID.');
-        return;
-    }
+        const granted = [];
+        const revoked = [];
 
-    // Collect checked permission keys
-    const selectedPermissions = [];
-
-    // Category Checkboxes
-    $('.perm-checkbox:checked, .perm-check:checked').each(function () {
-        selectedPermissions.push($(this).val());
-    });
-
-    // Medi+ Switch
-    const mediSwitch = $('#perm_b2b_mediplus, #mediPlusSwitch');
-    if (!mediSwitch.is(':disabled') && mediSwitch.is(':checked')) {
-        const mediVal = mediSwitch.val() || 'b2b.mediplus.access';
-        if (!selectedPermissions.includes(mediVal)) {
-            selectedPermissions.push(mediVal);
-        }
-    }
-
-    const payload = {
-        userId: userId,
-        permissions: selectedPermissions
-    };
-
-    // Set UI loading state
-    setSaveButtonLoading(true);
-
-    $.ajax({
-        url: '/User/UpdatePermissions',
-        type: 'POST',
-        contentType: 'application/json',
-        data: JSON.stringify(payload),
-        headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        success: function (response) {
-            setSaveButtonLoading(false);
-
-            if (response && (response.success === true || response.status === 'success')) {
-                showToast('success', response.message || 'Permissions updated successfully.');
-
-                // Hide Modal
-                const modalElement = document.getElementById('roleAssignmentModal');
-                if (modalElement) {
-                    const modalInstance = bootstrap.Modal.getInstance(modalElement);
-                    if (modalInstance) {
-                        modalInstance.hide();
-                    }
-                }
-
-                // Reload user list table if available
-                if (typeof window.refreshUserList === 'function') {
-                    window.refreshUserList();
-                }
-            } else {
-                showToast('error', response.message || 'Failed to update permissions.');
-            }
-        },
-        error: function (xhr, status, error) {
-            setSaveButtonLoading(false);
-            let errMsg = 'An error occurred while saving permissions.';
-            if (xhr.responseJSON && xhr.responseJSON.message) {
-                errMsg = xhr.responseJSON.message;
-            }
-            showToast('error', errMsg);
-            console.error('Permission POST Error:', error);
-        }
-    });
-}
-
-/**
- * Sets button loading state to prevent double submission
- * @param {boolean} isLoading 
- */
-function setSaveButtonLoading(isLoading) {
-    const btn = $('#btnSavePermissions');
-    const spinner = $('#saveBtnSpinner');
-    const text = $('#saveBtnText');
-
-    if (isLoading) {
-        btn.prop('disabled', true);
-        spinner.removeClass('d-none');
-        text.html('Saving...');
-    } else {
-        btn.prop('disabled', false);
-        spinner.addClass('d-none');
-        text.html('<i class="bi bi-check2-circle me-1"></i>Save Changes');
-    }
-}
-
-/**
- * Toast alert handler
- */
-function showToast(type, message) {
-    if (window.MediGuard && typeof window.MediGuard.showToast === 'function') {
-        window.MediGuard.showToast(type, message);
-        return;
-    }
-
-    if (typeof Swal !== 'undefined') {
-        Swal.fire({
-            toast: true,
-            position: 'top-end',
-            icon: type === 'success' ? 'success' : 'error',
-            title: message,
-            showConfirmButton: false,
-            timer: 3000
+        permissionInputs().forEach(input => {
+            if (input.disabled) return;
+            (input.checked ? granted : revoked).push(input.value);
         });
-        return;
-    }
 
-    const alertClass = type === 'success' ? 'alert-success' : 'alert-danger';
-    const toastHtml = `
-        <div class="alert ${alertClass} alert-dismissible fade show position-fixed top-0 end-0 m-3 shadow" style="z-index: 9999;" role="alert">
-            ${message}
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>`;
-    $('body').append(toastHtml);
-    setTimeout(function () {
-        $('.alert').fadeOut(500, function () {$(this).remove(); });
-    }, 3000);
-}
+        saveBtn.disabled = true;
+        const spinner = document.getElementById("saveBtnSpinner");
+        spinner?.classList.remove("d-none");
+
+        try {
+            const response = await fetch("/User/UpdatePermissions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "RequestVerificationToken": csrf },
+                credentials: "same-origin",
+                body: JSON.stringify({ userId: state.userId, permissions: granted, revokedPermissions: revoked })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success !== true) throw new Error(data.message || "Could not save permissions.");
+
+            toast("success", data.message || "Permissions updated.");
+            bootstrap.Modal.getInstance(modal)?.hide();
+            refresh();
+        } catch (err) {
+            console.error(err);
+            toast("error", err.message);
+        } finally {
+            spinner?.classList.add("d-none");
+            saveBtn.disabled = false;
+        }
+    });
+
+    window.refreshUserList = refresh;
+})();

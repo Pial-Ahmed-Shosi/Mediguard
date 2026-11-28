@@ -1,5 +1,9 @@
-@using MediGuard.Models.ViewModels
-@model IEnumerable<StaffUserListItemViewModel>
+@model MediGuard.Models.ViewModels.StaffPagedListViewModel
+@{
+    var users = Model.Users ?? new List<MediGuard.Models.ViewModels.StaffUserListItemViewModel>();
+    var showBranch = Model.IsPlatformScope;
+    var columnCount = showBranch ? 6 : 5;
+}
 
 <style>
     .mg-table thead th {
@@ -71,15 +75,19 @@
             <tr>
                 <th>Employee</th>
                 <th>Role</th>
+                @if (showBranch)
+                {
+                    <th>Branch</th>
+                }
                 <th>Phone</th>
                 <th>Status</th>
                 <th class="text-end">Actions</th>
             </tr>
         </thead>
         <tbody>
-            @if (Model != null && Model.Any())
+            @if (users.Count > 0)
             {
-                @foreach (var user in Model)
+                @foreach (var user in users)
                 {
                     var parts = (user.FullName ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     var initials = parts.Length == 0
@@ -88,37 +96,36 @@
                             ? parts[0].Substring(0, 1)
                             : parts[0].Substring(0, 1) + parts[^1].Substring(0, 1)).ToUpper();
 
+                    var roleClass = user.Role switch
+                    {
+                        "Admin" => "mg-role-manager",
+                        "Pharmacy Manager" => "mg-role-pharmacy",
+                        "Deliveryman" => "mg-role-delivery",
+                        _ => "mg-role-default"
+                    };
+
                     <tr>
-                        <td>
+                        <td data-field="employee">
                             <div class="d-flex align-items-center gap-3">
                                 <div class="mg-avatar">@initials</div>
                                 <div>
                                     <div class="mg-name">@user.FullName</div>
                                     <div class="mg-sub"><i class="bi bi-envelope me-1"></i>@user.Email</div>
+                                    <div class="mg-sub">Joined @user.CreatedAt.ToString("dd MMM yyyy")</div>
                                 </div>
                             </div>
                         </td>
-                        <td>
-                            @switch (user.Role)
-                            {
-                                case "Manager":
-                                    <span class="mg-role mg-role-manager"><i class="bi bi-briefcase-fill"></i>Manager</span>
-                                    break;
-                                case "Pharmacy Manager":
-                                    <span class="mg-role mg-role-pharmacy"><i class="bi bi-capsule"></i>Pharmacy Manager</span>
-                                    break;
-                                case "Deliveryman":
-                                    <span class="mg-role mg-role-delivery"><i class="bi bi-bicycle"></i>Deliveryman</span>
-                                    break;
-                                default:
-                                    <span class="mg-role mg-role-default"><i class="bi bi-person-badge"></i>@user.Role</span>
-                                    break;
-                            }
+                        <td data-field="role">
+                            <span class="mg-role @roleClass"><i class="bi bi-person-badge"></i>@user.Role</span>
                         </td>
+                        @if (showBranch)
+                        {
+                            <td><span class="text-muted small">@(string.IsNullOrWhiteSpace(user.PharmacyName) ? "Unassigned" : user.PharmacyName)</span></td>
+                        }
                         <td>
                             @if (!string.IsNullOrWhiteSpace(user.Phone))
                             {
-                                <span><i class="bi bi-telephone me-2 text-muted"></i>@user.Phone</span>
+                                <a class="text-decoration-none" href="tel:@user.Phone.Replace(" ", "")"><i class="bi bi-telephone me-2 text-muted"></i>@user.Phone</a>
                             }
                             else
                             {
@@ -142,7 +149,10 @@
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end">
                                     <li>
-                                        <a class="dropdown-item assign-role-btn" href="#" data-id="@user.Id">
+                                        <a class="dropdown-item assign-role-btn" href="#"
+                                           data-id="@user.Id"
+                                           data-name="@user.FullName"
+                                           data-role="@user.Role">
                                             <i class="bi bi-shield-lock me-2"></i>Assign role
                                         </a>
                                     </li>
@@ -155,7 +165,7 @@
             else
             {
                 <tr>
-                    <td colspan="5" class="p-0">
+                    <td colspan="@columnCount" class="p-0">
                         <div class="mg-empty">
                             <div class="mg-empty-icon"><i class="bi bi-people"></i></div>
                             <h6 class="mb-1">No staff found</h6>

@@ -2,54 +2,26 @@
 @{
     Layout = null;
 
-    // Fallback sample data if rendered without an explicit model instance
-    var pharmacyName = Model?.PharmacyName ?? "MediGuard Central Pharmacy";
-    var pharmacyAddress = Model?.PharmacyAddress ?? "123 Healthcare Ave, Medical District";
+    // Fully model-driven: the controller loads the completed POS order and its lines.
+    var pharmacyName = Model?.PharmacyName ?? "MediGuard Pharmacy";
+    var pharmacyAddress = Model?.PharmacyAddress ?? string.Empty;
     var pharmacyPhone = Model?.PharmacyPhone ?? "+1 (800) 555-0199";
-    var taxId = Model?.TaxId ?? "TX-89472019";
-    var licenseNumber = Model?.LicenseNumber ?? "PHARM-LIC-2026-88";
+    var taxId = Model?.TaxId ?? string.Empty;
+    var licenseNumber = Model?.LicenseNumber ?? string.Empty;
 
-    var receiptNumber = Model?.ReceiptNumber ?? $"REC-{DateTime.UtcNow:yyyyMMdd}-1042";
+    var receiptNumber = Model?.ReceiptNumber ?? $"REC-{DateTime.UtcNow:yyyyMMdd}";
     var transactionDate = Model?.TransactionDate ?? DateTime.Now;
-    var cashierName = Model?.CashierName ?? (User.Identity?.Name ?? "Staff Cashier");
+    var cashierName = Model?.CashierName ?? (User.Identity?.Name ?? "Manager");
     var orderType = Model?.OrderType ?? "POS";
 
-    var items = Model?.Items != null && Model.Items.Any()
-        ? Model.Items
-        : new List<MediGuard.Models.ViewModels.ReceiptItemViewModel>
-        {
-            new MediGuard.Models.ViewModels.ReceiptItemViewModel
-            {
-                ItemName = "Paracetamol 500mg (Tablet)",
-                Quantity = 2,
-                UnitPrice = 5.50m,
-                LineTotal = 11.00m,
-                BatchNumber = "BATCH-2026-A1"
-            },
-            new MediGuard.Models.ViewModels.ReceiptItemViewModel
-            {
-                ItemName = "Amoxicillin 250mg (Capsule)",
-                Quantity = 1,
-                UnitPrice = 14.00m,
-                LineTotal = 14.00m,
-                BatchNumber = "BATCH-2026-B3"
-            },
-            new MediGuard.Models.ViewModels.ReceiptItemViewModel
-            {
-                ItemName = "Vitamin C 500mg (Chewable)",
-                Quantity = 3,
-                UnitPrice = 4.00m,
-                LineTotal = 12.00m,
-                BatchNumber = "BATCH-2026-C8"
-            }
-        };
+    var items = Model?.Items ?? new List<MediGuard.Models.ViewModels.ReceiptItemViewModel>();
 
-    var subtotal = Model?.Subtotal > 0 ? Model.Subtotal : items.Sum(i => i.LineTotal);
-    var taxAmount = Model?.TaxAmount ?? Math.Round(subtotal * 0.05m, 2);
-    var discountAmount = Model?.DiscountAmount ?? 2.00m;
+    var subtotal = Model?.Subtotal ?? items.Sum(i => i.LineTotal);
+    var taxAmount = Model?.TaxAmount ?? 0m;
+    var discountAmount = Model?.DiscountAmount ?? 0m;
     var grandTotal = Model?.GrandTotal > 0 ? Model.GrandTotal : (subtotal + taxAmount - discountAmount);
     var paymentMethod = Model?.PaymentMethod ?? "CASH";
-    var paidAmount = Model?.PaidAmount > 0 ? Model.PaidAmount : 40.00m;
+    var paidAmount = Model?.PaidAmount > 0 ? Model.PaidAmount : grandTotal;
     var changeAmount = Model?.ChangeAmount > 0 ? Model.ChangeAmount : Math.Max(0, paidAmount - grandTotal);
     var footerMsg = Model?.FooterMessage ?? "Thank you for visiting! Keep receipt for returns.";
 }
@@ -125,13 +97,13 @@
                         <td class="col-qty">@item.Quantity</td>
                         <td class="col-name">
                             <div>@item.ItemName</div>
-                            <div class="item-subdetail">@@ $@item.UnitPrice.ToString("F2")</div>
+                            <div class="item-subdetail">@@ ৳@item.UnitPrice.ToString("F2")</div>
                             @if (!string.IsNullOrEmpty(item.BatchNumber))
                             {
                                 <div class="item-subdetail">Lot: @item.BatchNumber</div>
                             }
                         </td>
-                        <td class="col-total fw-bold">$@item.LineTotal.ToString("F2")</td>
+                        <td class="col-total fw-bold">৳@item.LineTotal.ToString("F2")</td>
                     </tr>
                 }
             </tbody>
@@ -143,22 +115,22 @@
         <section class="receipt-totals">
             <div class="totals-line">
                 <span>Subtotal:</span>
-                <span>$@subtotal.ToString("F2")</span>
+                <span>৳@subtotal.ToString("F2")</span>
             </div>
             <div class="totals-line">
                 <span>Tax:</span>
-                <span>$@taxAmount.ToString("F2")</span>
+                <span>৳@taxAmount.ToString("F2")</span>
             </div>
             @if (discountAmount > 0)
             {
                 <div class="totals-line">
                     <span>Discount:</span>
-                    <span>-$@discountAmount.ToString("F2")</span>
+                    <span>-৳@discountAmount.ToString("F2")</span>
                 </div>
             }
             <div class="totals-line grand-total-line">
                 <span class="fw-bold">GRAND TOTAL:</span>
-                <span class="fw-bold">$@grandTotal.ToString("F2")</span>
+                <span class="fw-bold">৳@grandTotal.ToString("F2")</span>
             </div>
         </section>
 
@@ -170,11 +142,11 @@
             </div>
             <div class="totals-line">
                 <span>Paid Amount:</span>
-                <span>$@paidAmount.ToString("F2")</span>
+                <span>৳@paidAmount.ToString("F2")</span>
             </div>
             <div class="totals-line">
                 <span>Change:</span>
-                <span class="fw-bold">$@changeAmount.ToString("F2")</span>
+                <span class="fw-bold">৳@changeAmount.ToString("F2")</span>
             </div>
         </section>
 

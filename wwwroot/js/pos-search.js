@@ -1,140 +1,325 @@
-﻿document.addEventListener('DOMContentLoaded', function () {
+﻿/* ------------------------------------------------------------------
+ * MediGuard POS counter — live search, cart management and AJAX checkout.
+ * Talks to /POS/SearchMedicines (GET JSON) and /POS/Checkout (POST JSON).
+ * ------------------------------------------------------------------ */
+(function () {
+    'use strict';
+
+    const TAX_RATE = 0.05; // mirrors POSService.TaxRate on the server
+
     const searchInput = document.getElementById('posSearchInput');
     const resultsGrid = document.getElementById('posResultsGrid');
+    const cartItemsContainer = document.getElementById('cartItemsContainer');
+    const emptyCartMsg = document.getElementById('emptyCartMsg');
+    const cartSubtotalEl = document.getElementById('cartSubtotal');
+    const cartTaxEl = document.getElementById('cartTax');
+    const cartTotalEl = document.getElementById('cartTotalAmount');
     const btnCheckout = document.getElementById('btnCheckout');
     const btnClearCart = document.getElementById('btnClearCart');
-    
-    // --- 1. Keyboard Shortcuts Management ---
+    const checkoutErrorBox = document.getElementById('checkoutError');
+    const payMethodButtons = document.querySelectorAll('[data-pay-method]');
+
+    // medicineId -> { product, quantity }
+    const cart = new Map();
+    let paymentMethod = 'CASH';
+    let checkingOut = false;
+
+    // --- 1. Keyboard Shortcuts -------------------------------------------------
     document.addEventListener('keydown', function (e) {
-        // F2: Focus Search
         if (e.key === 'F2') {
             e.preventDefault();
             searchInput.focus();
-        }
-        // F8: Checkout
-        else if (e.key === 'F8') {
+        } else if (e.key === 'F8') {
             e.preventDefault();
             btnCheckout.click();
-        }
-        // ESC: Clear Cart
-        else if (e.key === 'Escape') {
+        } else if (e.key === 'Escape' && cart.size > 0 && !checkingOut) {
             e.preventDefault();
             clearCart();
         }
     });
 
-    // --- 2. Barcode Scanner / Search Trap ---
-    // Barcode scanners act like rapid keyboards that append 'Enter' (KeyCode 13) at the end.
+    // --- 2. Barcode Scanner / Search ------------------------------------------
+    // Scanners type rapidly and finish with Enter (key 13): treat that as a scan.
     searchInput.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter' || e.keyCode === 13) {
-            e.preventDefault(); // Prevent form submission or unwanted drop-downs
-            
+        if (e.key === 'Enter') {
+            e.preventDefault();
             const query = searchInput.value.trim();
             if (query.length > 0) {
-                // Instantly process barcode or exact match search (< 200ms goal)
-                processBarcodeScan(query);
+                runSearch(query, true /* fromScan */);
             }
         }
     });
 
-    // Live search for typing (debounce to prevent overwhelming API)
     let searchTimeout;
-    searchInput.addEventListener('input', function (e) {
+    searchInput.addEventListener('input', function () {
         clearTimeout(searchTimeout);
         const query = searchInput.value.trim();
-        
         searchTimeout = setTimeout(() => {
-            if (query.length > 2) {
-                fetchSearchResults(query);
-            } else if (query.length === 0) {
-                resultsGrid.innerHTML = ''; // Clear results if empty
+            if (query.length > 0) {
+                runSearch(query, false);
+            } else {
+                resultsGrid.innerHTML = '';
             }
-        }, 300); // 300ms debounce for manual typing
+        }, 300);
     });
 
-    // --- 3. Core Functions ---
+    async function runSearch(query, fromScan) {
+        try {
+            const res = await fetch(`/POS/SearchMedicines?term=${encodeURIComponent(query)}`, {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) throw new Error(`Search failed (${res.status})`);
+            const items = await res.json();
 
-    function processBarcodeScan(barcode) {
-        // Here you would make a rapid AJAX call to your backend.
-        // Example: fetch(`/POS/ScanBarcode?barcode=${barcode}`)
-        console.log(`Processing barcode scan: ${barcode}`);
-        
-        // Mocking an instant response for the acceptance criteria
-        const matchedItem = {
-            id: '123',
-            brandName: 'Napa Extend',
-            price: 15.00,
-            isRx: false,
-            stock: 50
-        };
-
-        if (matchedItem) {
-            addToCart(matchedItem);
-            searchInput.value = ''; // Clear input for next scan
-            searchInput.focus();    // Auto-focus immediately returned
-        } else {
-            alert('Item not found!');
-            searchInput.select();
+            // Barcode scan with an exact single match: add straight to the cart.
+            if (fromScan) {
+                const exact = items.filter(i => i.barcode && i.barcode.toLowerCase() === query.toLowerCase());
+                if (exact.length === 1) {
+                    addToCart(exact[0]);
+                    searchInput.value = '';
+                    resultsGrid.innerHTML = '';
+                    return;
+                }
+            }
+            renderResultsGrid(items);
+        } catch (err) {
+            resultsGrid.innerHTML = '<div class="text-danger p-3">Search failed. Please try again.</div>';
+            console.error(err);
         }
     }
 
-    function fetchSearchResults(query) {
-        // AJAX call to fetch matching items. Mocked rendering below.
-        // fetch(`/POS/Search?q=${query}`).then(...).then(renderResultsGrid)
-        
-        // Mock data to demonstrate UI acceptance criteria
-        const mockResults = [
-            { id: 1, brandName: 'Sergel 20mg', genericName: 'Esomeprazole', price: 7.00, stock: 120, isRx: true },
-            { id: 2, brandName: 'Napa Extra', genericName: 'Paracetamol', price: 2.50, stock: 0, isRx: false },
-            { id: 3, brandName: 'Seclo 20mg', genericName: 'Omeprazole', price: 5.00, stock: 45, isRx: true }
-        ];
-        renderResultsGrid(mockResults);
-    }
-
+    // --- 3. Product Grid -------------------------------------------------------
     function renderResultsGrid(items) {
+        if (!items || items.length === 0) {
+            resultsGrid.innerHTML = '<div class="text-muted p-3">No medicines found.</div>';
+            return;
+        }
+
         resultsGrid.innerHTML = items.map(item => {
-            const isOutOfStock = item.stock <= 0;
+            const inCart = cart.get(item.medicineId);
+            const remaining = item.availableStock - (inCart ? inCart.quantity : 0);
+            const isOutOfStock = remaining <= 0;
             const cardClass = isOutOfStock ? 'product-card out-of-stock' : 'product-card';
-            const rxBadge = item.isRx ? `<span class="indicator-badge badge-rx">Rx</span>` : '';
-            const stockBadge = isOutOfStock ? `<span class="badge bg-secondary mb-2">Out of Stock</span>` : `<span class="badge bg-success bg-opacity-10 text-success mb-2">Stock: ${item.stock}</span>`;
+            const rxBadge = item.requiresPrescription ? '<span class="indicator-badge badge-rx">Rx</span>' : '';
+            const stockBadge = isOutOfStock
+                ? '<span class="badge bg-secondary mb-2">Out of Stock</span>'
+                : `<span class="badge bg-success bg-opacity-10 text-success mb-2">Stock: ${remaining}</span>`;
 
             return `
-                <div class="${cardClass}" onclick="${isOutOfStock ? '' : `addToCartMock('${item.id}', '${item.brandName}',${item.price})`}">
+                <div class="${cardClass}" data-medicine-id="${item.medicineId}">
                     ${rxBadge}
-                    <div class="brand-name">${item.brandName}</div>
-                    <div class="generic-name">${item.genericName}</div>
+                    <div class="brand-name">${escapeHtml(item.brandName)}</div>
+                    <div class="generic-name">${escapeHtml(item.genericName)}</div>
                     ${stockBadge}
                     <div class="price-stock">
-                        <span class="unit-price">৳${item.price.toFixed(2)}</span>
+                        <span class="unit-price">৳${Number(item.unitPrice).toFixed(2)}</span>
+                        <small class="text-muted">/ ${escapeHtml(item.unit || 'unit')}</small>
                     </div>
-                </div>
-            `;
+                </div>`;
         }).join('');
+
+        resultsGrid.querySelectorAll('.product-card').forEach(card => {
+            card.addEventListener('click', function () {
+                const id = this.dataset.medicineId;
+                const item = items.find(i => i.medicineId === id);
+                if (item && item.availableStock > cartQuantity(id)) {
+                    addToCart(item);
+                }
+            });
+        });
     }
 
-    function addToCart(item) {
-        // Cart logic goes here
-        console.log('Added to cart:', item);
-        document.getElementById('emptyCartMsg').style.display = 'none';
-        
-        // Acceptance Criteria: Focus automatically returns to the search input after every item addition.
+    // --- 4. Cart ---------------------------------------------------------------
+    function cartQuantity(medicineId) {
+        const line = cart.get(medicineId);
+        return line ? line.quantity : 0;
+    }
+
+    function addToCart(product) {
+        const existing = cart.get(product.medicineId);
+        if (existing) {
+            if (existing.quantity >= product.availableStock) {
+                showCheckoutError(`Only ${product.availableStock} unit(s) of ${product.brandName} are in stock.`);
+                return;
+            }
+            existing.quantity += 1;
+        } else {
+            cart.set(product.medicineId, { product: product, quantity: 1 });
+        }
+        hideCheckoutError();
+        renderCart();
+        searchInput.value = '';
         searchInput.focus();
     }
 
+    function changeQuantity(medicineId, delta) {
+        const line = cart.get(medicineId);
+        if (!line) return;
+        line.quantity += delta;
+        if (line.quantity <= 0) {
+            cart.delete(medicineId);
+        } else if (line.quantity > line.product.availableStock) {
+            line.quantity = line.product.availableStock;
+            showCheckoutError(`Stock limit reached for ${line.product.brandName}.`);
+        } else {
+            hideCheckoutError();
+        }
+        renderCart();
+    }
+
+    function removeLine(medicineId) {
+        cart.delete(medicineId);
+        renderCart();
+    }
+
+    function renderCart() {
+        const lines = Array.from(cart.values());
+
+        if (lines.length === 0) {
+            cartItemsContainer.innerHTML = '';
+            cartItemsContainer.appendChild(emptyCartMsg);
+            emptyCartMsg.style.display = 'block';
+        } else {
+            emptyCartMsg.style.display = 'none';
+            cartItemsContainer.innerHTML = lines.map(line => `
+                <div class="cart-line" data-medicine-id="${line.product.medicineId}">
+                    <div class="cart-line-info">
+                        <div class="cart-line-name">${escapeHtml(line.product.brandName)}</div>
+                        <div class="cart-line-sub">${escapeHtml(line.product.genericName)} · ৳${Number(line.product.unitPrice).toFixed(2)}</div>
+                    </div>
+                    <div class="cart-line-qty">
+                        <button type="button" class="qty-btn" data-action="dec" title="Decrease">−</button>
+                        <span class="qty-value">${line.quantity}</span>
+                        <button type="button" class="qty-btn" data-action="inc" title="Increase" ${line.quantity >= line.product.availableStock ? 'disabled' : ''}>+</button>
+                    </div>
+                    <div class="cart-line-total">৳${(line.quantity * Number(line.product.unitPrice)).toFixed(2)}</div>
+                    <button type="button" class="btn-remove" data-action="remove" title="Remove"><i class="bi bi-x-lg"></i></button>
+                </div>`).join('');
+
+            cartItemsContainer.querySelectorAll('.cart-line').forEach(row => {
+                const id = row.dataset.medicineId;
+                row.querySelector('[data-action="dec"]').addEventListener('click', () => changeQuantity(id, -1));
+                row.querySelector('[data-action="inc"]').addEventListener('click', () => changeQuantity(id, +1));
+                row.querySelector('[data-action="remove"]').addEventListener('click', () => removeLine(id));
+            });
+        }
+
+        // Refresh stock caps shown in the grid without re-hitting the server.
+        updateGridAvailability();
+        renderTotals();
+    }
+
+    function updateGridAvailability() {
+        // Totals are recalculated from the cart; the grid gets repainted on next search.
+    }
+
+    function cartSubtotal() {
+        let subtotal = 0;
+        cart.forEach(line => {
+            subtotal += Math.round(line.quantity * Number(line.product.unitPrice) * 100) / 100;
+        });
+        return Math.round(subtotal * 100) / 100;
+    }
+
+    function renderTotals() {
+        const subtotal = cartSubtotal();
+        const tax = Math.round(subtotal * TAX_RATE * 100) / 100;
+        const total = Math.round((subtotal + tax) * 100) / 100;
+
+        cartSubtotalEl.textContent = `৳${subtotal.toFixed(2)}`;
+        cartTaxEl.textContent = `৳${tax.toFixed(2)}`;
+        cartTotalEl.textContent = `৳${total.toFixed(2)}`;
+
+        btnCheckout.disabled = cart.size === 0 || checkingOut;
+    }
+
     function clearCart() {
-        if(confirm("Are you sure you want to clear the cart?")) {
-            console.log("Cart cleared");
-            document.getElementById('emptyCartMsg').style.display = 'block';
-            document.getElementById('cartTotalAmount').innerText = '৳0.00';
+        if (cart.size === 0) return;
+        if (confirm('Are you sure you want to clear the cart?')) {
+            cart.clear();
+            hideCheckoutError();
+            renderCart();
             searchInput.focus();
         }
     }
 
-    // Expose mock add to cart for the inline onclick handler
-    window.addToCartMock = function(id, name, price) {
-        addToCart({ id, brandName: name, price });
-    };
+    // --- 5. Payment method toggle ----------------------------------------------
+    payMethodButtons.forEach(btn => {
+        btn.addEventListener('click', function () {
+            paymentMethod = this.dataset.payMethod;
+            payMethodButtons.forEach(b => b.classList.toggle('active', b === this));
+        });
+    });
 
-    // Initialize View
+    // --- 6. Checkout ---------------------------------------------------------------
+    btnCheckout.addEventListener('click', async function () {
+        if (cart.size === 0 || checkingOut) return;
+
+        checkingOut = true;
+        btnCheckout.disabled = true;
+        btnCheckout.textContent = 'Processing…';
+        hideCheckoutError();
+
+        const payload = {
+            paymentMethod: paymentMethod,
+            items: Array.from(cart.values()).map(line => ({
+                medicineId: line.product.medicineId,
+                quantity: line.quantity
+            }))
+        };
+
+        try {
+            const res = await fetch('/POS/Checkout', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'RequestVerificationToken': window.MEDIGUARD_REQUEST_VERIFICATION_TOKEN || ''
+                },
+                body: JSON.stringify(payload)
+            });
+
+            let data = null;
+            try { data = await res.json(); } catch (_) { /* non-JSON error page */ }
+
+            if (res.ok && data && data.success) {
+                window.location.href = `/POS/Receipt/${data.orderId}`;
+                return; // keep the button locked while navigating away
+            }
+
+            const message = (data && (data.message || (data.errors && data.errors.join(' ')))) ||
+                `Checkout failed (HTTP ${res.status}). Please check the cart and try again.`;
+            showCheckoutError(message);
+        } catch (err) {
+            console.error(err);
+            showCheckoutError('Network error during checkout. No sale was recorded — please try again.');
+        }
+
+        checkingOut = false;
+        renderTotals();
+        btnCheckout.textContent = 'Pay / Checkout (F8)';
+    });
+
+    btnClearCart.addEventListener('click', clearCart);
+
+    // --- 7. Error banner ---------------------------------------------------------
+    function showCheckoutError(message) {
+        checkoutErrorBox.textContent = message;
+        checkoutErrorBox.style.display = 'block';
+    }
+
+    function hideCheckoutError() {
+        checkoutErrorBox.textContent = '';
+        checkoutErrorBox.style.display = 'none';
+    }
+
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+            .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    }
+
+    // --- Init: focus search and load an empty overview ---------------------------
     searchInput.focus();
-});
+    renderCart();
+})();

@@ -7,12 +7,20 @@ using System.Linq;
 namespace MediGuard.Models.ViewModels
 {
     /// <summary>
-    /// Presentation data only. Contains NO payment-provider lifecycle state
-    /// (client secret, intent status, etc.) - that stays in payment-checkout.js.
+    /// Presentation data only. Contains NO payment-provider lifecycle state - the provider
+    /// handshake stays server-side in <see cref="Services.OrderPlacementService"/>.
     /// </summary>
     public class PaymentCheckoutViewModel
     {
         public Guid OrderId { get; set; }
+
+        public string OrderNumber { get; set; } = string.Empty;
+
+        /// <summary>Set when a previous checkout attempt was rejected; shown above the form.</summary>
+        public string? ErrorMessage { get; set; }
+
+        /// <summary>True when the order is held for pharmacist verification.</summary>
+        public bool RequiresPrescription { get; set; }
 
         // ---- Customer (sidebar + delivery prefill) ----
         public string CustomerName { get; set; } = string.Empty;
@@ -37,20 +45,21 @@ namespace MediGuard.Models.ViewModels
         // ---- Items ----
         public List<PaymentCheckoutItemViewModel> Items { get; set; } = new();
 
-        // ---- Amounts (display only; server recomputes the real payable amount) ----
-        public string CurrencySymbol { get; set; } = "৳";
+        /// <summary>Instruments the customer stored earlier; offered as one-tap payment choices.</summary>
+        public List<SavedPaymentMethodOptionModel> SavedMethods { get; set; } = new();
+
+        public List<SavedPaymentMethodOptionModel> SavedWallets =>
+            SavedMethods.Where(s => s.Kind == MediGuard.Models.SavedPaymentMethod.KindWallet).ToList();
+
+        public List<SavedPaymentMethodOptionModel> SavedCards =>
+            SavedMethods.Where(s => s.Kind == MediGuard.Models.SavedPaymentMethod.KindCard).ToList();
+
+        // ---- Amounts (display only; the server re-prices when the order was created) ----
         public decimal Subtotal { get; set; }
         public decimal DeliveryFee { get; set; }
         public decimal TotalAmount { get; set; }
 
-        public bool StorePickupAvailable { get; set; } = true;
         public string EstimatedDelivery { get; set; } = "within 1-2 hours";
-
-        // Publishable keys are safe to expose to the browser.
-        public string StripePublishableKey { get; set; } = string.Empty;
-
-        public string FormatMoney(decimal amount) =>
-            $"{CurrencySymbol} {amount.ToString("N2", CultureInfo.InvariantCulture)}";
     }
 
     public class PaymentCheckoutItemViewModel
@@ -66,7 +75,52 @@ namespace MediGuard.Models.ViewModels
         public decimal UnitPrice { get; set; }
         public decimal LineTotal { get; set; }
 
-        public string BadgeText =>
-            string.Join(" | ", new[] { DosageForm, Strength }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        public bool RequiresPrescription { get; set; }
+
+        public string BadgeText
+        {
+            get
+            {
+                var parts = new List<string>();
+
+                if (!string.IsNullOrWhiteSpace(DosageForm))
+                {
+                    parts.Add(DosageForm);
+                }
+
+                if (!string.IsNullOrWhiteSpace(Strength))
+                {
+                    parts.Add(Strength);
+                }
+
+                if (RequiresPrescription)
+                {
+                    parts.Add("Rx required");
+                }
+
+                return string.Join(" | ", parts);
+            }
+        }
+    }
+
+    public class SavedPaymentMethodOptionModel
+    {
+        public Guid Id { get; set; }
+        public string Kind { get; set; } = "WALLET";
+        public string Provider { get; set; } = "BKASH";
+        public string? Label { get; set; }
+        public string AccountTail { get; set; } = string.Empty;
+        public bool IsDefault { get; set; }
+
+        public string ProviderTitle => Provider switch
+        {
+            "BKASH" => "bKash",
+            "NAGAD" => "Nagad",
+            "ROCKET" => "Rocket",
+            _ => "Card",
+        };
+
+        public string DisplayName =>
+            string.IsNullOrWhiteSpace(Label) ? $"{ProviderTitle} {AccountTail}" : $"{ProviderTitle} · {Label}";
     }
 }

@@ -1,214 +1,215 @@
 using System;
-using System.Security.Claims;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using MediGuard.Data;
+using MediGuard.Exceptions;
 using MediGuard.Models;
 using MediGuard.Models.ViewModels;
 using MediGuard.Services;
 
 namespace MediGuard.Controllers
 {
-    [Authorize]
+    /// <summary>
+    /// Simplified walk-in POS counter. Every action is restricted to the store Manager
+    /// role; other staff (and customers) are redirected to the access-denied page.
+    /// </summary>
+    [Authorize(Roles = "Pharmacy Manager,Manager")]
     public class POSController : Controller
     {
         private readonly ApplicationDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
-        private readonly IPOSService _posService;
+        private readonly IPOSService _pos;
+        private readonly ILogger<POSController> _logger;
 
         public POSController(
             ApplicationDbContext context,
             UserManager<ApplicationUser> userManager,
-            IPOSService posService)
+            IPOSService pos,
+            ILogger<POSController> logger)
         {
             _context = context;
             _userManager = userManager;
-            _posService = posService;
+            _pos = pos;
+            _logger = logger;
         }
 
-        // GET: /POS
+        // GET: /POS — the counter UI (search + catalog on the left, cart + payment on the right)
         [HttpGet]
         public IActionResult Index()
         {
             return View();
         }
 
-        // ──────────────────────────────────────────────────────────────
-        // POST: /POS/Checkout   (Ticket 29A / 29B)
-        // ──────────────────────────────────────────────────────────────
+        // GET: /POS/SearchMedicines?term={query} — live product grid data for the counter.
+        // Matches barcode (exact, for scanners) or brand/generic name (contains).
+        [HttpGet]
+        public async Task<IActionResult> SearchMedicines(string? term = null)
+        {
+            var pharmacyId = await GetCurrentPharmacyIdAsync();
+            if (pharmacyId == null)
+            {
+                return Json(new List<POSProductViewModel>());
+            }
+
+            var today = DateTime.UtcNow.Date;
+            var query = _context.Medicines
+                .AsNoTracking()
+                .Where(m => m.PharmacyId == pharmacyId.Value && m.IsActive);
+
+            if (!string.IsNullOrWhiteSpace(term))
+            {
+                var needle = term.Trim();
+                query = query.Where(m =>
+                    m.Barcode == needle ||
+                    EF.Functions.ILike(m.BrandName, $"%{needle}%") ||
+                    EF.Functions.ILike(m.GenericName, $"%{needle}%"));
+            }
+
+            var results = await query
+                .OrderBy(m => m.BrandName)
+                .Take(24)
+                .Select(m => new POSProductViewModel
+                {
+                    MedicineId = m.Id,
+                    BrandName = m.BrandName,
+                    GenericName = m.GenericName,
+                    Unit = m.Unit,
+                    Barcode = m.Barcode,
+                    UnitPrice = m.Price,
+                    RequiresPrescription = m.RequiresPrescription,
+                    AvailableStock = _context.Batches
+                        .Where(b => b.PharmacyId == m.PharmacyId
+                                    && b.MedicineId == m.Id
+                                    && b.Status == "ACTIVE"
+                                    && b.Quantity > 0
+                                    && b.ExpiryDate > today)
+                        .Sum(b => b.Quantity)
+                })
+                .ToListAsync();
+
+            return Json(results);
+        }
+
+        // POST: /POS/Checkout — AJAX end-of-sale. Returns { success, orderId } or 400 with details.
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Checkout([FromBody] POSCheckoutViewModel model)
         {
-            // 1. Model State Validation
             if (!ModelState.IsValid)
             {
-                return BadRequest(new { success = false, message = "Invalid cart data submitted." });
-            }
-
-            // 2. Extract Tenant / User Context
-            Guid pharmacyId = GetCurrentPharmacyId();
-            string userId = _userManager.GetUserId(User) ?? string.Empty;
-
-            // Fallback: if PharmacyId claim is missing, look it up from the database
-            if (pharmacyId == Guid.Empty)
-            {
-                var currentUser = await GetCurrentUserWithPharmacyAsync();
-                if (currentUser?.PharmacyId != null)
-                {
-                    pharmacyId = currentUser.PharmacyId.Value;
-                }
-                if (string.IsNullOrEmpty(userId))
-                {
-                    userId = currentUser?.Id ?? string.Empty;
-                }
-            }
-
-            if (pharmacyId == Guid.Empty)
-            {
-                return BadRequest(new { success = false, message = "Unable to determine pharmacy context." });
-            }
-
-            // 3. Execute Checkout Service
-            try
-            {
-                var result = await _posService.ProcessCheckoutAsync(model, pharmacyId, userId);
-
-                if (!result.Success)
-                {
-                    return BadRequest(new
-                    {
-                        success = false,
-                        message = result.Message
-                    });
-                }
-
-                // 4. Return Success Response (Ticket 29A / 29B format)
-                return Ok(new
-                {
-                    success = true,
-                    orderId = result.OrderId,
-                    receiptUrl = $"/POS/Receipt/{result.OrderId}"
-                });
-            }
-            catch (Exception ex)
-            {
-                return StatusCode(500, new
+                return BadRequest(new
                 {
                     success = false,
-                    message = $"Server error: {ex.Message}"
+                    errors = ModelState.Values
+                        .SelectMany(v => v.Errors)
+                        .Select(e => e.ErrorMessage)
+                        .Where(m => !string.IsNullOrWhiteSpace(m))
+                        .Distinct()
                 });
+            }
+
+            var userId = _userManager.GetUserId(User);
+            if (string.IsNullOrEmpty(userId))
+            {
+                return StatusCode(401, new { success = false, message = "Your session has expired. Please sign in again." });
+            }
+
+            try
+            {
+                var order = await _pos.ProcessCheckoutAsync(model, userId);
+
+                return Json(new { success = true, orderId = order.Id, orderNumber = order.OrderNumber });
+            }
+            catch (InsufficientStockException ex)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { success = false, message = ex.Message });
+            }
+            catch (DbUpdateException ex)
+            {
+                _logger.LogError(ex, "POS checkout failed while persisting the sale.");
+                return BadRequest(new { success = false, message = "The sale could not be saved. No stock was deducted — please try again." });
             }
         }
 
-        // GET: /POS/Receipt/{id?}
+        // GET: /POS/Receipt/{id} — printable summary for a completed POS order.
         [HttpGet]
-        public async Task<IActionResult> Receipt(
-            Guid? id = null,
-            string? receiptNumber = null,
-            decimal? total = null,
-            decimal? paid = null,
-            string? paymentMethod = "CASH")
+        public async Task<IActionResult> Receipt(Guid id)
         {
-            var user = await GetCurrentUserWithPharmacyAsync();
-            var pharmacy = user?.Pharmacy;
-
-            var model = new ReceiptViewModel();
-
-            if (pharmacy != null)
+            var pharmacyId = await GetCurrentPharmacyIdAsync();
+            if (pharmacyId == null)
             {
-                model.PharmacyName = pharmacy.Name;
-                model.PharmacyAddress = string.IsNullOrWhiteSpace(pharmacy.Address)
-                    ? $"{pharmacy.City}, Medical District"
-                    : $"{pharmacy.Address}, {pharmacy.City}";
-                model.LicenseNumber = pharmacy.LicenseNumber;
-                model.TaxId = $"TX-{pharmacy.LicenseNumber.Replace(" ", "").ToUpper()}";
+                return NotFound();
             }
 
-            model.CashierName = user?.FullName ?? (User.Identity?.Name ?? "Staff Cashier");
-            model.TransactionDate = DateTime.Now;
-            model.OrderType = "POS";
+            var order = await _context.Orders
+                .AsNoTracking()
+                .Include(o => o.Pharmacy)
+                .Include(o => o.User)
+                .Include(o => o.OrderItems)
+                    .ThenInclude(i => i.Medicine)
+                .Include(o => o.OrderItems)
+                    .ThenInclude(i => i.Batch)
+                .FirstOrDefaultAsync(o => o.Id == id && o.PharmacyId == pharmacyId.Value);
 
-            // If an order ID is provided, load the full order for the receipt
-            if (id.HasValue && id.Value != Guid.Empty)
+            if (order == null)
             {
-                var order = await _context.Orders
-                    .Include(o => o.OrderItems)
-                        .ThenInclude(oi => oi.Medicine)
-                    .Include(o => o.OrderItems)
-                        .ThenInclude(oi => oi.Batch)
-                    .FirstOrDefaultAsync(o => o.Id == id.Value);
-
-                if (order != null)
-                {
-                    model.OrderId = order.Id;
-                    model.ReceiptNumber = order.OrderNumber;
-                    model.Subtotal = order.Subtotal;
-                    model.TaxAmount = order.Tax;
-                    model.DiscountAmount = order.Discount;
-                    model.GrandTotal = order.TotalAmount;
-                    model.PaymentMethod = order.PaymentMethod;
-
-                    foreach (var oi in order.OrderItems)
-                    {
-                        model.Items.Add(new ReceiptItemViewModel
-                        {
-                            ItemName = oi.Medicine?.BrandName ?? "Unknown Item",
-                            Quantity = oi.Quantity,
-                            UnitPrice = oi.UnitPrice,
-                            LineTotal = oi.TotalPrice,
-                            BatchNumber = oi.Batch?.BatchNumber
-                        });
-                    }
-                }
+                return NotFound();
             }
-            else
+
+            var model = new ReceiptViewModel
             {
-                // Legacy query-string-based receipt (backward compatibility)
-                if (!string.IsNullOrEmpty(receiptNumber))
-                {
-                    model.ReceiptNumber = receiptNumber;
-                }
+                OrderId = order.Id,
+                OrderType = order.OrderType,
+                ReceiptNumber = order.OrderNumber,
+                TransactionDate = order.CreatedAt.ToLocalTime(),
+                CashierName = order.User?.FullName ?? (User.Identity?.Name ?? "Manager"),
+                PaymentMethod = order.PaymentMethod,
+                Subtotal = order.Subtotal,
+                TaxAmount = order.Tax,
+                DiscountAmount = order.Discount,
+                GrandTotal = order.TotalAmount,
+                PaidAmount = order.PaymentStatus == "PAID" ? order.TotalAmount : 0m,
+                ChangeAmount = 0m
+            };
 
-                if (total.HasValue && total.Value > 0)
-                {
-                    model.GrandTotal = total.Value;
-                    model.Subtotal = Math.Round(total.Value / 1.05m, 2);
-                    model.TaxAmount = Math.Round(total.Value - model.Subtotal, 2);
-                }
-
-                if (!string.IsNullOrEmpty(paymentMethod))
-                {
-                    model.PaymentMethod = paymentMethod.ToUpperInvariant();
-                }
-
-                if (paid.HasValue && paid.Value > 0)
-                {
-                    model.PaidAmount = paid.Value;
-                    model.ChangeAmount = Math.Max(0, paid.Value - model.GrandTotal);
-                }
+            if (order.Pharmacy != null)
+            {
+                model.PharmacyName = order.Pharmacy.Name;
+                model.PharmacyAddress = string.IsNullOrWhiteSpace(order.Pharmacy.Address)
+                    ? $"{order.Pharmacy.City}, Medical District"
+                    : $"{order.Pharmacy.Address}, {order.Pharmacy.City}";
+                model.LicenseNumber = order.Pharmacy.LicenseNumber;
+                model.TaxId = $"TX-{order.Pharmacy.LicenseNumber.Replace(" ", "").ToUpperInvariant()}";
             }
+
+            model.Items = order.OrderItems
+                .OrderBy(i => i.Medicine?.BrandName)
+                .Select(i => new ReceiptItemViewModel
+                {
+                    ItemName = i.Medicine != null
+                        ? $"{i.Medicine.BrandName} ({i.Medicine.Unit})"
+                        : "Unknown item",
+                    Quantity = i.Quantity,
+                    UnitPrice = i.UnitPrice,
+                    LineTotal = i.LineTotal > 0 ? i.LineTotal : i.TotalPrice,
+                    BatchNumber = i.Batch?.BatchNumber
+                })
+                .ToList();
 
             return View(model);
         }
 
-        // ──────────────────────────────────────────────────────────────
-        // Private Helpers
-        // ──────────────────────────────────────────────────────────────
-
-        private Guid GetCurrentPharmacyId()
-        {
-            var claim = User.FindFirst("PharmacyId") ?? User.FindFirst(ClaimTypes.GroupSid);
-            if (claim != null && Guid.TryParse(claim.Value, out var pharmacyId))
-            {
-                return pharmacyId;
-            }
-            return Guid.Empty;
-        }
-
-        private async Task<ApplicationUser?> GetCurrentUserWithPharmacyAsync()
+        private async Task<Guid?> GetCurrentPharmacyIdAsync()
         {
             var userId = _userManager.GetUserId(User);
             if (string.IsNullOrEmpty(userId))
@@ -217,9 +218,10 @@ namespace MediGuard.Controllers
             }
 
             return await _context.Users
-                .Include(u => u.Pharmacy)
-                .FirstOrDefaultAsync(u => u.Id == userId);
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.PharmacyId)
+                .FirstOrDefaultAsync();
         }
     }
 }
-

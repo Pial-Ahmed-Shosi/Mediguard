@@ -41,18 +41,30 @@ namespace MediGuard.Services
             }
 
             // Acceptance Criterion: Association with correct pharmacy and medicine IDs & status = "ACTIVE"
+            var batchNumber = model.BatchNumber?.Trim() ?? string.Empty;
+
+            // Restock-by-batch-number resolves a single lot, so numbers must be unique per branch.
+            var duplicate = await _context.Batches
+                .AnyAsync(b => b.PharmacyId == pharmacyId && b.BatchNumber.ToLower() == batchNumber.ToLower());
+
+            if (duplicate)
+            {
+                return (false, $"Batch number '{batchNumber}' already exists in this branch. Use a unique lot number.", null);
+            }
+
             var batch = new Batch
             {
                 Id = Guid.NewGuid(),
                 PharmacyId = pharmacyId,
                 MedicineId = model.MedicineId,
-                BatchNumber = model.BatchNumber?.Trim() ?? string.Empty,
+                BatchNumber = batchNumber,
                 Quantity = model.Quantity,
                 RemainingQuantity = model.Quantity,
                 PurchasePrice = model.PurchasePricePerUnit,
                 SellingPrice = model.SellingPricePerUnit,
-                ManufacturingDate = model.ManufacturingDate.Date,
-                ExpiryDate = model.ExpiryDate.Date,
+                LowStockThreshold = model.LowStockThreshold > 0 ? model.LowStockThreshold : 20,
+                ManufacturingDate = DateTime.SpecifyKind(model.ManufacturingDate.Date, DateTimeKind.Utc),
+                ExpiryDate = DateTime.SpecifyKind(model.ExpiryDate.Date, DateTimeKind.Utc),
                 Status = "ACTIVE",
                 CreatedAt = DateTime.UtcNow
             };

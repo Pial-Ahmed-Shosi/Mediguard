@@ -1,0 +1,188 @@
+@model MediGuard.Models.ViewModels.PrescriptionQueueViewModel
+@{
+    ViewData["Title"] = "Prescription Queue";
+    var tabs = new (string Key, string Label, int Count)[]
+    {
+        ("PENDING", "Awaiting review", Model.PendingCount),
+        ("APPROVED", "Approved", Model.ApprovedCount),
+        ("REJECTED", "Rejected", Model.RejectedCount),
+        ("ALL", "All submissions", Model.TotalCount)
+    };
+}
+
+<style>
+    .rxq-hero {
+        background: linear-gradient(120deg, #0b5a54, #0f766e);
+        border-radius: 1rem;
+        color: #fff;
+        padding: 1.5rem 1.75rem;
+    }
+    .rxq-hero h2 { font-weight: 700; letter-spacing: -.01em; }
+    .rxq-hero p { color: rgba(255,255,255,.82); margin: 0; }
+    .rxq-stat {
+        border: 1px solid #e3ebed;
+        border-radius: 1rem;
+        background: #fff;
+        padding: 1rem 1.15rem;
+    }
+    .rxq-stat .value { font-size: 1.6rem; font-weight: 700; color: #12313a; line-height: 1.1; }
+    .rxq-stat .label { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7f86; font-weight: 600; }
+    .rxq-tabs .nav-link {
+        color: #6b7f86;
+        font-weight: 600;
+        font-size: .9rem;
+        border-radius: .6rem;
+        padding: .5rem .95rem;
+    }
+    .rxq-tabs .nav-link.active { background: #e6f4f1; color: #0b5a54; }
+    .rxq-table thead th {
+        background: #f5f8f9;
+        color: #6b7f86;
+        font-weight: 600;
+        font-size: .78rem;
+        text-transform: uppercase;
+        letter-spacing: .03em;
+        border-bottom: 1px solid #e3ebed;
+        padding: .8rem 1rem;
+        white-space: nowrap;
+    }
+    .rxq-table tbody td { padding: .9rem 1rem; vertical-align: middle; border-color: #e3ebed; }
+    .rxq-table tbody tr:hover { background: #fafcfc; }
+    .rxq-card { border: 1px solid #e3ebed; border-radius: 1rem; background: #fff; overflow: hidden; }
+    .rxq-order { font-weight: 700; color: #12313a; }
+    .rxq-sub { font-size: .8rem; color: #6b7f86; }
+    .rxq-empty { padding: 3.5rem 1rem; text-align: center; color: #6b7f86; }
+</style>
+
+<div class="container-fluid py-4">
+    <div class="rxq-hero mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h2 class="h3 mb-1">Prescription review terminal</h2>
+            <p>Open a submission to inspect the document, verify the order and record your decision.</p>
+        </div>
+        <a class="btn btn-light fw-semibold" asp-controller="Dashboard" asp-action="Index">
+            <i class="bi bi-speedometer2 me-2"></i>Back to dashboard
+        </a>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="rxq-stat">
+                <div class="value">@Model.PendingCount</div>
+                <div class="label">Awaiting review</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="rxq-stat">
+                <div class="value text-success">@Model.ApprovedCount</div>
+                <div class="label">Approved</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="rxq-stat">
+                <div class="value text-danger">@Model.RejectedCount</div>
+                <div class="label">Rejected</div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="rxq-stat">
+                <div class="value">@Model.TotalCount</div>
+                <div class="label">Total submissions</div>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills rxq-tabs mb-3">
+        @foreach (var tab in tabs)
+        {
+            <li class="nav-item">
+                <a class="nav-link @(string.Equals(Model.StatusFilter, tab.Key, StringComparison.OrdinalIgnoreCase) ? "active" : "")"
+                   href="/Prescription/PendingQueue?status=@tab.Key">
+                    @tab.Label <span class="badge bg-teal-subtle text-teal ms-1">@tab.Count</span>
+                </a>
+            </li>
+        }
+    </ul>
+
+    <div class="rxq-card shadow-sm">
+        @if (Model.Items.Count == 0)
+        {
+            <div class="rxq-empty">
+                <i class="bi bi-clipboard2-x display-6 d-block mb-2"></i>
+                Nothing to show for this filter.
+            </div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle mb-0 rxq-table">
+                    <thead>
+                        <tr>
+                            <th>Order</th>
+                            <th>Customer</th>
+                            <th>Medicines requested</th>
+                            <th>Submitted</th>
+                            <th>Status</th>
+                            <th class="text-end">Review</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model.Items)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="rxq-order">#@item.OrderNumber</div>
+                                    <div class="rxq-sub">৳ @item.TotalAmount.ToString("N2") · @item.ItemCount item(s)</div>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold">@item.CustomerName</div>
+                                    <div class="rxq-sub">
+                                        @if (!string.IsNullOrWhiteSpace(item.CustomerPhone))
+                                        {
+                                            <a class="text-decoration-none" href="tel:@item.CustomerPhone.Replace(" ", "")">
+                                                <i class="bi bi-telephone me-1"></i>@item.CustomerPhone
+                                            </a>
+                                        }
+                                        else
+                                        {
+                                            <text>No phone on file</text>
+                                        }
+                                    </div>
+                                </td>
+                                <td class="small text-muted">@item.MedicineSummary</td>
+                                <td class="small">
+                                    @item.UploadedAt.ToString("dd MMM yyyy")
+                                    <div class="rxq-sub">@item.UploadedAt.ToString("hh:mm tt") · @((item.FileType ?? "file").ToUpperInvariant())</div>
+                                </td>
+                                <td>
+                                    @if (item.Status == "PENDING")
+                                    {
+                                        <span class="badge text-bg-warning">Under review</span>
+                                    }
+                                    else if (item.Status == "APPROVED")
+                                    {
+                                        <span class="badge text-bg-success">Approved</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge text-bg-danger">Rejected</span>
+                                    }
+                                    <div class="rxq-sub mt-1">Order: @item.OrderStatus</div>
+                                    @if (!string.IsNullOrWhiteSpace(item.RejectionReason))
+                                    {
+                                        <div class="rxq-sub text-danger">@item.RejectionReason</div>
+                                    }
+                                </td>
+                                <td class="text-end">
+                                    <a class="btn btn-teal-solid btn-sm px-3" href="/Prescription/Review/@item.PrescriptionId">
+                                        <i class="bi bi-search me-1"></i>@(item.Status == "PENDING" ? "Review" : "Open")
+                                    </a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

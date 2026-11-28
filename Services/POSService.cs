@@ -5,224 +5,209 @@ using System.Threading.Tasks;
 using MediGuard.Data;
 using MediGuard.Exceptions;
 using MediGuard.Models;
-using MediGuard.Models.DTOs;
 using MediGuard.Models.ViewModels;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MediGuard.Services
 {
     /// <summary>
-    /// POS checkout service implementation (Ticket 29A).
-    /// Wraps the entire checkout pipeline inside a single IDbContextTransaction
-    /// so that stock validation, FEFO deductions, order creation, and line-item
-    /// persistence either all succeed or completely roll back.
+    /// Core business logic of the walk-in POS counter. One checkout turns the on-screen
+    /// cart into a paid <see cref="Order"/>: prices are re-read from the database, stock is
+    /// deducted FEFO (earliest expiry first) from the pharmacy's active inventory batches,
+    /// order item lines are written per batch, and the payment is recorded against the ledger.
+    /// Everything happens inside a single database transaction so a failed sale never
+    /// leaves half-deducted stock behind.
     /// </summary>
     public class POSService : IPOSService
     {
+        /// <summary>Flat sales tax applied to every walk-in POS sale, matching the receipt view.</summary>
+        public const decimal TaxRate = 0.05m;
+
         private readonly ApplicationDbContext _context;
-        private readonly IInventoryDeductionService _inventoryDeductionService;
+        private readonly IInventoryDeductionService _deduction;
+        private readonly ILogger<POSService> _logger;
 
         public POSService(
             ApplicationDbContext context,
-            IInventoryDeductionService inventoryDeductionService)
+            IInventoryDeductionService deduction,
+            ILogger<POSService> logger)
         {
             _context = context;
-            _inventoryDeductionService = inventoryDeductionService;
+            _deduction = deduction;
+            _logger = logger;
         }
 
-        public async Task<POSCheckoutResult> ProcessCheckoutAsync(
-            POSCheckoutViewModel model,
-            Guid pharmacyId,
-            string userId)
+        public async Task<Order> ProcessCheckoutAsync(POSCheckoutViewModel model, string managerUserId)
         {
-            // Begin atomic database transaction
-            await using var transaction = await _context.Database.BeginTransactionAsync();
-
-            try
+            if (model?.Items == null || model.Items.Count == 0)
             {
-                // ──────────────────────────────────────────────
-                // 1. Server-Side Stock Validation
-                // ──────────────────────────────────────────────
-                foreach (var item in model.Items)
+                throw new InvalidOperationException("The cart is empty. Add at least one item before checking out.");
+            }
+
+            var paymentMethod = NormalisePaymentMethod(model.PaymentMethod);
+
+            var manager = await _context.Users
+                .Include(u => u.Pharmacy)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == managerUserId)
+                ?? throw new InvalidOperationException("The signed-in POS operator could not be found.");
+
+            var pharmacyId = manager.PharmacyId
+                ?? throw new InvalidOperationException("This account is not attached to a pharmacy branch, so it cannot sell over the counter.");
+
+            // Merge repeated cart lines for the same medicine so stock checks and deductions
+            // see one total quantity per product.
+            var quantitiesByMedicine = model.Items
+                .GroupBy(i => i.MedicineId)
+                .Select(g => new { MedicineId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+                .ToList();
+
+            if (quantitiesByMedicine.Any(q => q.Quantity <= 0))
+            {
+                throw new InvalidOperationException("Every cart line must sell at least one unit.");
+            }
+
+            var medicines = await _context.Medicines
+                .AsNoTracking()
+                .Where(m => m.PharmacyId == pharmacyId
+                            && m.IsActive
+                            && quantitiesByMedicine.Select(q => q.MedicineId).Contains(m.Id))
+                .ToListAsync();
+
+            var medicineById = medicines.ToDictionary(m => m.Id);
+
+            foreach (var line in quantitiesByMedicine)
+            {
+                if (!medicineById.TryGetValue(line.MedicineId, out var medicine))
                 {
-                    // Verify the medicine exists and belongs to this pharmacy
-                    var medicine = await _context.Medicines
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(m => m.Id == item.MedicineId && m.PharmacyId == pharmacyId);
-
-                    if (medicine == null)
-                    {
-                        await transaction.RollbackAsync();
-                        return new POSCheckoutResult
-                        {
-                            Success = false,
-                            Message = $"Medicine with ID '{item.MedicineId}' not found in this pharmacy."
-                        };
-                    }
-
-                    // Confirm available inventory across active batches
-                    int totalAvailable = await _context.Batches
-                        .Where(b => b.PharmacyId == pharmacyId
-                                    && b.MedicineId == item.MedicineId
-                                    && b.Status == "ACTIVE"
-                                    && b.Quantity > 0
-                                    && b.ExpiryDate.Date > DateTime.UtcNow.Date)
-                        .SumAsync(b => b.Quantity);
-
-                    if (totalAvailable < item.Quantity)
-                    {
-                        await transaction.RollbackAsync();
-                        return new POSCheckoutResult
-                        {
-                            Success = false,
-                            Message = $"Insufficient stock for '{medicine.BrandName}'. Requested: {item.Quantity}, Available: {totalAvailable}."
-                        };
-                    }
+                    throw new InvalidOperationException("One of the cart items is no longer available at this branch. Please search it again.");
                 }
 
-                // ──────────────────────────────────────────────
-                // 2. Generate Unique Order Number (POS-YYYYMMDD-XXXX)
-                // ──────────────────────────────────────────────
-                string orderNumber = GenerateOrderNumber();
+                // Fail fast with the product name before any batch is touched.
+                var available = await _context.Batches
+                    .AsNoTracking()
+                    .Where(b => b.PharmacyId == pharmacyId
+                                && b.MedicineId == medicine.Id
+                                && b.Status == "ACTIVE"
+                                && b.Quantity > 0
+                                && b.ExpiryDate.Date > DateTime.UtcNow.Date)
+                    .SumAsync(b => (int?)b.Quantity) ?? 0;
 
-                // ──────────────────────────────────────────────
-                // 3. Calculate Financials
-                // ──────────────────────────────────────────────
-                decimal subtotal = model.Subtotal;
-                decimal taxAmount = Math.Round(subtotal * (model.TaxRate / 100m), 2);
-                decimal discount = model.OverallDiscount;
-                decimal totalAmount = model.GrandTotal > 0
-                    ? model.GrandTotal
-                    : Math.Max(0, subtotal + taxAmount - discount);
-
-                // ──────────────────────────────────────────────
-                // 4. Create Master Order Record
-                // ──────────────────────────────────────────────
-                var order = new Order
+                if (available < line.Quantity)
                 {
-                    Id = Guid.NewGuid(),
-                    PharmacyId = pharmacyId,
-                    UserId = userId,
-                    OrderNumber = orderNumber,
-                    OrderType = "POS",
-                    Subtotal = subtotal,
-                    Tax = taxAmount,
-                    Discount = discount,
-                    TotalAmount = totalAmount,
-                    PaymentStatus = "PAID",
-                    PaymentMethod = model.PaymentMethod,
-                    Status = "COMPLETED",
-                    OrderStatus = "COMPLETED",
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _context.Orders.Add(order);
-                await _context.SaveChangesAsync();
-
-                // ──────────────────────────────────────────────
-                // 5. FEFO Stock Deduction & OrderItem Creation
-                // ──────────────────────────────────────────────
-                var orderItems = new List<OrderItem>();
-
-                foreach (var item in model.Items)
-                {
-                    // Deduct stock using FEFO rules (IInventoryDeductionService)
-                    List<BatchDeductionResult> deductions;
-                    try
-                    {
-                        deductions = await _inventoryDeductionService.DeductStockFEFOAsync(
-                            pharmacyId, item.MedicineId, item.Quantity);
-                    }
-                    catch (InsufficientStockException ex)
-                    {
-                        await transaction.RollbackAsync();
-                        return new POSCheckoutResult
-                        {
-                            Success = false,
-                            Message = ex.Message
-                        };
-                    }
-
-                    // Create OrderItem records for each batch deduction
-                    foreach (var deduction in deductions)
-                    {
-                        decimal lineTotal = deduction.DeductedQuantity * item.UnitPrice;
-
-                        // Apply per-item discount if present
-                        if (item.DiscountPercent > 0 && item.DiscountPercent <= 100)
-                        {
-                            lineTotal -= Math.Round(lineTotal * (item.DiscountPercent / 100m), 2);
-                        }
-
-                        var orderItem = new OrderItem
-                        {
-                            Id = Guid.NewGuid(),
-                            OrderId = order.Id,
-                            MedicineId = item.MedicineId,
-                            BatchId = deduction.BatchId,
-                            Quantity = deduction.DeductedQuantity,
-                            UnitPrice = item.UnitPrice,
-                            TotalPrice = lineTotal,
-                            LineTotal = lineTotal,
-                            CreatedAt = DateTime.UtcNow
-                        };
-
-                        orderItems.Add(orderItem);
-                    }
+                    throw new InsufficientStockException(
+                        $"Not enough stock for {medicine.BrandName}: requested {line.Quantity}, only {available} active unit(s) available.");
                 }
-
-                _context.OrderItems.AddRange(orderItems);
-                await _context.SaveChangesAsync();
-
-                // ──────────────────────────────────────────────
-                // 6. Commit Transaction
-                // ──────────────────────────────────────────────
-                await transaction.CommitAsync();
-
-                return new POSCheckoutResult
-                {
-                    Success = true,
-                    Message = "Checkout completed successfully.",
-                    OrderId = order.Id,
-                    OrderNumber = orderNumber
-                };
             }
-            catch (Exception ex)
+
+            decimal subtotal = 0m;
+            foreach (var line in quantitiesByMedicine)
             {
-                // Ensure full rollback on any unexpected error
-                await transaction.RollbackAsync();
-
-                return new POSCheckoutResult
-                {
-                    Success = false,
-                    Message = $"An unexpected error occurred during checkout: {ex.Message}"
-                };
+                subtotal += Math.Round(medicineById[line.MedicineId].Price * line.Quantity, 2);
             }
+
+            var tax = Math.Round(subtotal * TaxRate, 2);
+            var now = DateTime.UtcNow;
+
+            var order = new Order
+            {
+                PharmacyId = pharmacyId,
+                UserId = manager.Id,
+                OrderNumber = await GenerateOrderNumberAsync(),
+                OrderType = "POS",
+                Subtotal = subtotal,
+                Tax = tax,
+                Discount = 0m,
+                DeliveryFee = 0m,
+                TotalAmount = subtotal + tax,
+                PaymentStatus = "PAID",
+                PaymentMethod = paymentMethod,
+                DeliveryStatus = OrderDeliveryStatuses.NotRequired,
+                IsB2BOrder = false,
+                Status = OrderStatuses.Completed,
+                OrderStatus = OrderStatuses.Completed,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            using var transaction = await _context.Database.BeginTransactionAsync();
+
+            _context.Orders.Add(order);
+
+            foreach (var line in quantitiesByMedicine)
+            {
+                var medicine = medicineById[line.MedicineId];
+
+                // FEFO deduction across the branch's active batches (earliest expiry first).
+                var deductions = await _deduction.DeductStockFEFOAsync(
+                    pharmacyId, medicine.Id, line.Quantity);
+
+                foreach (var deduction in deductions)
+                {
+                    var lineTotal = Math.Round(medicine.Price * deduction.DeductedQuantity, 2);
+
+                    _context.OrderItems.Add(new OrderItem
+                    {
+                        OrderId = order.Id,
+                        MedicineId = medicine.Id,
+                        BatchId = deduction.BatchId,
+                        Quantity = deduction.DeductedQuantity,
+                        UnitPrice = medicine.Price,
+                        TotalPrice = lineTotal,
+                        LineTotal = lineTotal,
+                        CreatedAt = now
+                    });
+                }
+            }
+
+            _context.Payments.Add(new Payment
+            {
+                OrderId = order.Id,
+                PharmacyId = pharmacyId,
+                Amount = order.TotalAmount,
+                Currency = "BDT",
+                PaymentMethod = paymentMethod,
+                Status = "PAID",
+                GatewayTransactionId = $"POS-{order.OrderNumber}",
+                CreatedAt = now
+            });
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            _logger.LogInformation(
+                "Manager {UserId} completed POS sale {OrderNumber}: {LineCount} product(s), total {Total}.",
+                manager.Id, order.OrderNumber, quantitiesByMedicine.Count, order.TotalAmount);
+
+            return order;
         }
 
-        /// <summary>
-        /// Generates a unique order number following the format: POS-YYYYMMDD-XXXX
-        /// where XXXX is a random alphanumeric string.
-        /// </summary>
-        private static string GenerateOrderNumber()
+        private async Task<string> GenerateOrderNumberAsync()
         {
-            string datePart = DateTime.UtcNow.ToString("yyyyMMdd");
-            string randomPart = GenerateAlphanumericCode(4);
-            return $"POS-{datePart}-{randomPart}";
+            var dateStamp = DateTime.UtcNow.ToString("yyyyMMdd");
+
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                var candidate = $"POS-{dateStamp}-{Random.Shared.Next(1000, 10000)}";
+                if (!await _context.Orders.AnyAsync(o => o.OrderNumber == candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return $"POS-{DateTime.UtcNow:yyyyMMddHHmmss}-{Random.Shared.Next(1000, 9999)}";
         }
 
-        /// <summary>
-        /// Generates a random alphanumeric string of the specified length.
-        /// </summary>
-        private static string GenerateAlphanumericCode(int length)
+        private static string NormalisePaymentMethod(string? method)
         {
-            const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-            var result = new char[length];
-            for (int i = 0; i < length; i++)
+            var value = (method ?? string.Empty).Trim().ToUpperInvariant();
+            return value switch
             {
-                result[i] = chars[Random.Shared.Next(chars.Length)];
-            }
-            return new string(result);
+                "CASH" => "CASH",
+                "CARD" => "CARD",
+                _ => throw new InvalidOperationException("Payment method must be either CASH or CARD.")
+            };
         }
     }
 }

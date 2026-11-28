@@ -33,12 +33,21 @@ namespace MediGuard.Data
         // --- Public Storefront Catalog (Ticket 31) ---
         public DbSet<StorefrontProduct> StorefrontProducts { get; set; } = null!;
 
+        // --- Customer Shopping Cart ---
+        public DbSet<CartLine> CartItems { get; set; } = null!;
+
+        // --- Customer Saved Payment Instruments ---
+        public DbSet<SavedPaymentMethod> SavedPaymentMethods { get; set; } = null!;
+
         // --- Inventory Classification Tables (Ticket 19) ---
         public DbSet<Category> Categories { get; set; } = null!;
         public DbSet<Manufacturer> Manufacturers { get; set; } = null!;
 
         // --- Expiry & Alerts Tables (Ticket 24) ---
         public DbSet<Notification> Notifications { get; set; } = null!;
+
+        // --- Medi+ B2B Module: partner API keys ---
+        public DbSet<PharmacyApiKey> PharmacyApiKeys { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -68,6 +77,11 @@ namespace MediGuard.Data
             builder.Entity<Pharmacy>()
                 .HasIndex(p => p.LicenseNumber)
                 .IsUnique();
+
+            // B2B approval queue filters on this column.
+            builder.Entity<Pharmacy>()
+                .HasIndex(p => p.B2BStatus)
+                .HasDatabaseName("idx_pharmacies_b2b_status");
 
             // -------------------------------------------------------------
             // RBAC Configuration
@@ -295,6 +309,10 @@ namespace MediGuard.Data
                       .HasColumnType("numeric(10,2)")
                       .HasDefaultValue(0.00m);
 
+                entity.Property(o => o.DeliveryFee)
+                      .HasColumnType("numeric(10,2)")
+                      .HasDefaultValue(0.00m);
+
                 entity.Property(o => o.TotalAmount)
                       .HasColumnType("numeric(10,2)")
                       .IsRequired();
@@ -474,7 +492,7 @@ namespace MediGuard.Data
                 entity.HasOne(p => p.Pharmacy)
                       .WithMany()
                       .HasForeignKey(p => p.PharmacyId)
-                      .OnDelete(DeleteBehavior.SetNull);
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             // -------------------------------------------------------------
@@ -547,7 +565,7 @@ namespace MediGuard.Data
                 entity.HasOne(d => d.Pharmacy)
                       .WithMany()
                       .HasForeignKey(d => d.PharmacyId)
-                      .OnDelete(DeleteBehavior.SetNull);
+                      .OnDelete(DeleteBehavior.Restrict);
             });
 
             // -------------------------------------------------------------
@@ -557,8 +575,10 @@ namespace MediGuard.Data
             {
                 entity.ToTable("payments", t =>
                 {
-                    t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK')");
-                    t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED')");
+                    // 'CASH' is written by the walk-in POS counter; 'PAID' marks an over-the-counter
+                    // sale that settled instantly (gateway flows keep using 'SUCCESS').
+                    t.HasCheckConstraint("CK_payments_payment_method", "\"PaymentMethod\" IN ('CARD', 'WALLET', 'BANK', 'CASH')");
+                    t.HasCheckConstraint("CK_payments_status", "\"Status\" IN ('PENDING', 'SUCCESS', 'FAILED', 'PAID')");
                 });
 
                 entity.HasKey(p => p.Id);
@@ -621,6 +641,12 @@ namespace MediGuard.Data
 
                 entity.HasIndex(p => new { p.PharmacyId, p.IsActive });
                 entity.HasIndex(p => p.CategoryId);
+                entity.HasIndex(p => p.MedicineId);
+
+                entity.HasOne(p => p.Medicine)
+                      .WithMany()
+                      .HasForeignKey(p => p.MedicineId)
+                      .OnDelete(DeleteBehavior.SetNull);
 
                 entity.HasOne(p => p.Pharmacy)
                       .WithMany()
@@ -637,12 +663,72 @@ namespace MediGuard.Data
             });
 
             // -------------------------------------------------------------
+            // Customer Shopping Cart Configuration
+            // -------------------------------------------------------------
+            builder.Entity<CartLine>(entity =>
+            {
+                entity.ToTable("cart_items");
+
+                entity.HasIndex(c => new { c.UserId, c.StorefrontProductId })
+                      .IsUnique()
+                      .HasDatabaseName("idx_cart_items_user_product");
+
+                entity.HasOne(c => c.User)
+                      .WithMany()
+                      .HasForeignKey(c => c.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(c => c.Product)
+                      .WithMany()
+                      .HasForeignKey(c => c.StorefrontProductId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // -------------------------------------------------------------
+            // Saved Payment Instruments Configuration
+            // -------------------------------------------------------------
+            builder.Entity<SavedPaymentMethod>(entity =>
+            {
+                entity.ToTable("saved_payment_methods");
+
+                entity.HasIndex(s => new { s.UserId, s.Provider, s.AccountTail })
+                      .IsUnique()
+                      .HasDatabaseName("idx_saved_methods_user_provider_tail");
+
+                entity.HasOne(s => s.User)
+                      .WithMany()
+                      .HasForeignKey(s => s.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            // -------------------------------------------------------------
             // Notification Configuration (Ticket 24)
             // -------------------------------------------------------------
             builder.Entity<Notification>(entity =>
             {
                 entity.HasIndex(n => new { n.PharmacyId, n.BatchId, n.UrgencyLevel, n.IsRead })
                       .HasDatabaseName("idx_notifications_expiry_lookup");
+            });
+
+            // -------------------------------------------------------------
+            // Pharmacy API Key Configuration (Medi+ B2B Module)
+            // -------------------------------------------------------------
+            builder.Entity<PharmacyApiKey>(entity =>
+            {
+                entity.HasKey(k => k.Id);
+
+                // Hash lookup runs on every authenticated API request.
+                entity.HasIndex(k => k.ApiKeyHash)
+                      .IsUnique()
+                      .HasDatabaseName("idx_pharmacy_api_keys_hash");
+
+                entity.HasIndex(k => new { k.PharmacyId, k.IsActive })
+                      .HasDatabaseName("idx_pharmacy_api_keys_pharmacy_active");
+
+                entity.HasOne(k => k.Pharmacy)
+                      .WithMany()
+                      .HasForeignKey(k => k.PharmacyId)
+                      .OnDelete(DeleteBehavior.Cascade);
             });
 
             // -------------------------------------------------------------

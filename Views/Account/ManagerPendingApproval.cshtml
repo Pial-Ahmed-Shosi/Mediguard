@@ -1,0 +1,32 @@
+@{
+    ViewData["Title"] = "Application received";
+}
+
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm text-center">
+                <div class="card-body p-5">
+                    <i class="bi bi-briefcase display-3 text-teal"></i>
+                    <h4 class="fw-bold mt-3">Pharmacy registration submitted</h4>
+                    <p class="text-muted">
+                        Your pharmacy registration has been submitted and is currently in the verification
+                        queue. An Administrator will review your application shortly.
+                    </p>
+                    <p class="small text-muted mb-0">
+                        Your manager account stays locked until the review is complete. You will be able to
+                        sign in with the credentials you just created as soon as your application is approved.
+                    </p>
+                    <div class="d-flex justify-content-center gap-2 flex-wrap mt-4">
+                        <a class="btn btn-teal-solid px-4" asp-controller="Account" asp-action="Login">
+                            <i class="bi bi-box-arrow-in-right me-1"></i>Go to login
+                        </a>
+                        <a class="btn btn-teal-outline px-4" asp-controller="Home" asp-action="Index">
+                            <i class="bi bi-house me-1"></i>Home
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
