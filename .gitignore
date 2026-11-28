@@ -21,4 +21,3 @@ obj/
 node_modules/
 
 ## Files uploaded at runtime (prescriptions, profile photos)
-/App_Data/
